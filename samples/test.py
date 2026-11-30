@@ -156,7 +156,7 @@ if __name__ == "__main__":
     parser.add_argument("--mode", default="chat", choices=["chat", "legacy"])
     parser.add_argument("--model-embedding", default="text-embedding-ada-002")
     parser.add_argument("--disable-embedding", action="store_true")
-    parser.add_argument("--model-chat", default="gpt-3.5-turbo")
+    parser.add_argument("--model-chat", default="gpt-4o-mini")
     parser.add_argument("--disable-chat", action="store_true")
     parser.add_argument("--model-chat-vision", default="gpt-4o-mini")
     parser.add_argument("--disable-chat-vision", action="store_true")

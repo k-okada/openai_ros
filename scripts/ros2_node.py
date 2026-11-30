@@ -35,7 +35,7 @@ class OpenAINode(Node):
         ok = impl.setup(self.get_logger(), backend=backend, endpoint_url=endpoint, key=self._get_param('key', ''),
                         azure_api_version=self._get_param('azure_api_version', '2024-07-01-preview'),
                         max_tokens_=self._get_param('max_tokens', 256),
-                        model_=self._get_param('model', 'gpt-3.5-turbo'))
+                        model_=self._get_param('model', 'gpt-4o-mini'))
         if not ok:
             return
 

@@ -14,7 +14,7 @@ available_models = []
 
 
 def setup(log, backend: Optional[str] = None, endpoint_url: Optional[str] = None, key: str = '',
-          azure_api_version: str = '2024-07-01-preview', max_tokens_: int = 256, model_: str = 'gpt-3.5-turbo'):
+          azure_api_version: str = '2024-07-01-preview', max_tokens_: int = 256, model_: str = 'gpt-4o-mini'):
     global client, max_tokens, model, logger, endpoint, available_models
     logger = log
     max_tokens = max_tokens_

@@ -70,7 +70,7 @@ def main():
     ok = impl.setup(_RospyLogger(), backend=backend, endpoint_url=endpoint, key=rospy.get_param('~key', ''),
                     azure_api_version=rospy.get_param('~azure_api_version', '2024-07-01-preview'),
                     max_tokens_=rospy.get_param('~max_tokens', default=256),
-                    model_=rospy.get_param('~model', default='gpt-3.5-turbo'))
+                    model_=rospy.get_param('~model', default='gpt-4o-mini'))
     if not ok:
         return
 

@@ -1,7 +1,13 @@
 openai_ros
 ==========
 
-ROS1 wrapper for (OpenAI Python Library)[https://pypi.org/project/openai/].
+ROS1/ROS2 wrapper for (OpenAI Python Library)[https://pypi.org/project/openai/].
+
+`requirements.txt` pins `openai==2.0.0` on python3.8/3.9 interpreters (e.g.
+ROS1/`catkin_virtualenv` on a stock Ubuntu 20.04) and `openai==3.60.0` on
+python3.10+ (ROS1 on Ubuntu 24.04, or any ROS2 distro) via a `python_version`
+marker -- openai's own `Requires-Python` has crept up release over release,
+so one pin can't cover both.
 
 How to start program
 --------------------
@@ -9,13 +15,13 @@ How to start program
 Start from sample lamuch file
 ```
 $ export OPENAI_API_KEY="xxxxxxxxx"
-$ roslaunch openai_ros openai.launch model:=gpt-3.5-turbo
+$ roslaunch openai_ros openai.launch model:=gpt-4o-mini
 ```
 
 or
 
 ```
-$ roslaunch openai_ros openai.launch key:="xxxxxxxx" model:=gpt-3.5-turbo
+$ roslaunch openai_ros openai.launch key:="xxxxxxxx" model:=gpt-4o-mini
 ```
 
 or put following code within your launch file.
@@ -30,7 +36,7 @@ The contents of `openai_credentials.json` file is something like
 ```
 key: xxxxxxxxx
 max_tokens: 256
-model: gpt-3.5-turbo
+model: gpt-4o-mini
 ```
 
 When you want to use Azure OpenAI, run
@@ -80,7 +86,7 @@ These are the same names as both the `.launch` args above and the ROS2 `-p` para
 | name | default | meaning |
 |---|---|---|
 | `key` | `$OPENAI_API_KEY` (ROS1 `optenv` only; pass it explicitly under ROS2) | API key |
-| `model` | `gpt-3.5-turbo` | chat/completion model id. Also used for the one-time startup probe below |
+| `model` | `gpt-4o-mini` | chat/completion model id. Also used for the one-time startup probe below |
 | `max_tokens` | `256` | `max_tokens` used by the legacy `get_response` service only -- `chat_completions` takes its own `max_tokens` per request |
 | `endpoint` | `''` (talk to `api.openai.com`) | `base_url` override: an Azure endpoint, or any OpenAI-compatible server such as llama-cpp-python |
 | `backend` | auto-detected from `endpoint`'s hostname | force `openai` or `azure` when that auto-detection would guess wrong |
@@ -94,6 +100,13 @@ apart from a legacy text-completion-only one; that result decides whether
 `chat_completions`/`audio_speech` exist at all (see below). Either way, the
 available model list is also published once, latched, on `available_models`
 (`openai_ros/msg/StringArray`).
+
+OpenAI retires model ids over time (e.g. `gpt-3.5-turbo`, `dall-e-3` and
+`gpt-image-1` are all gone as of 2026-11-30, replaced by `gpt-4o-mini`/
+`gpt-image-1-mini` and newer) -- if the node refuses to start, or
+`generate_image`/`chat_completions` comes back empty/`finish_reason: "error"`,
+check `available_models` or the node's startup log first, don't assume it's a
+code bug.
 
 How to use service
 -------------------
@@ -184,6 +197,9 @@ cmdline:
 ```
 $ rosservice call /audio_speech '{model: "tts-1", voice: "alloy", input: "Hello there", response_format: ""}'
 ```
+```
+$ ros2 service call /audio_speech openai_ros/srv/AudioSpeech "{model: 'tts-1', voice: 'alloy', input: 'Hello there', response_format: ''}"
+```
 
 python:
 ```python
@@ -204,6 +220,9 @@ cmdline:
 ```
 $ rosservice call /get_embedding '{input: "Write a poem about OpenAI", model: "text-embedding-ada-002"}'
 ```
+```
+$ ros2 service call /get_embedding openai_ros/srv/Embedding "{input: 'Write a poem about OpenAI', model: 'text-embedding-ada-002'}"
+```
 
 ### `generate_image` (`openai_ros/srv/GenerateImage`)
 
@@ -221,6 +240,9 @@ the actual error (e.g. an invalid/retired model name).
 cmdline:
 ```
 $ rosservice call /generate_image '{model: "gpt-image-1-mini", prompt: "a cute robot dog, isometric illustration", size: "", quality: "", background: "", reference_image: [], reference_image_format: ""}'
+```
+```
+$ ros2 service call /generate_image openai_ros/srv/GenerateImage "{model: 'gpt-image-1-mini', prompt: 'a cute robot dog, isometric illustration', size: '', quality: '', background: '', reference_image: [], reference_image_format: ''}"
 ```
 
 python:
