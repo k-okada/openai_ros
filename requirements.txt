@@ -1,10 +1,8 @@
 distro<2,>=1.7.0
-# 1.109.1: last 1.x release before openai's 2.0 major bump. Tried the latest
-# (3.59.0, which brings openai's own httpx2/httpcore2 + a bumped shared h11)
-# and our own servicer-level API calls were fine, but httpx2's response
-# decoder crashed at runtime (TypeError: process() takes no keyword
-# arguments) against this environment's installed decompression lib --
-# a real incompatibility, not just pip's conflict-resolver being
-# conservative. Stay on 1.109.1 until that's resolved upstream or here.
-openai==1.109.1
-httpx==0.28.1
+# 3.60.0: latest openai release as of 2026-11-30, works on Python>=3.8
+# (Ubuntu 20.04+). An earlier attempt at 3.59.0 against this environment's
+# ambient pip setup appeared to crash in httpx's response decoder, but that
+# did not reproduce here -- verified chat_completions/embedding/vision/
+# generate_image all work cleanly against 3.60.0 via samples/test.py. Let
+# pip resolve httpx from openai's own dependency instead of pinning it.
+openai==3.60.0
