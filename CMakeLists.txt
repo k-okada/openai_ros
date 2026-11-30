@@ -20,7 +20,7 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
   # jsk_ros1_ros2_compat: openai==1.58.1 (requirements.txt) is a plain pip
   # install into the ambient Python environment, same as ROS1's
   # pip_requirements export, not an isolated venv.
-  install(PROGRAMS scripts/openai_node.py
+  install(PROGRAMS scripts/openai_node.py scripts/ros1_node.py scripts/ros2_node.py scripts/impl.py
     DESTINATION lib/${PROJECT_NAME}
   )
 
@@ -90,7 +90,7 @@ include_directories(
 )
 
 catkin_install_python(
-  PROGRAMS scripts/openai_node.py
+  PROGRAMS scripts/openai_node.py scripts/ros1_node.py scripts/ros2_node.py scripts/impl.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
   )
 
