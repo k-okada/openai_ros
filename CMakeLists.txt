@@ -1,3 +1,33 @@
+if("$ENV{ROS_VERSION}" EQUAL 2)
+  cmake_minimum_required(VERSION 3.8)
+  project(openai_ros)
+
+  find_package(ament_cmake REQUIRED)
+  find_package(ament_cmake_python REQUIRED)
+  find_package(rosidl_default_generators REQUIRED)
+  find_package(std_msgs REQUIRED)
+
+  rosidl_generate_interfaces(${PROJECT_NAME}
+    msg/StringArray.msg
+    srv/Embedding.srv
+    srv/Completion.srv
+    srv/ChatCompletions.srv
+    srv/AudioSpeech.srv
+    DEPENDENCIES std_msgs
+  )
+
+  # openai_ros is not a JSK package, so it doesn't use
+  # jsk_ros1_ros2_compat: openai==1.58.1 (requirements.txt) is a plain pip
+  # install into the ambient Python environment, same as ROS1's
+  # pip_requirements export, not an isolated venv.
+  install(PROGRAMS scripts/openai_node.py
+    DESTINATION lib/${PROJECT_NAME}
+  )
+
+  ament_export_dependencies(rosidl_default_runtime)
+  ament_package()
+
+else() # if("$ENV{ROS_VERSION}" EQUAL 2)
 cmake_minimum_required(VERSION 3.0.2)
 project(openai_ros)
 
@@ -63,3 +93,5 @@ catkin_install_python(
   PROGRAMS scripts/openai_node.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
   )
+
+endif() # if("$ENV{ROS_VERSION}" EQUAL 2)
