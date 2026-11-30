@@ -1,0 +1,14 @@
+[project]
+name = "openai-ros"
+version = "0.0.0"
+requires-python = ">=3.8"
+# ROS2-only: synced by CMakeLists.txt into share/openai_ros/venv via uv, since
+# jsk_ros1_ros2_compat has no ROS2 port of catkin_virtualenv and openai_ros
+# doesn't depend on jsk_ros1_ros2_compat either (see CMakeLists.txt). Keep
+# this in sync with requirements.txt (ROS1's catkin_virtualenv input) by hand
+# -- same dependencies, just a different manifest format.
+dependencies = [
+    "distro>=1.7.0,<2",
+    "openai==2.0.0; python_version < '3.10'",
+    "openai==3.60.0; python_version >= '3.10'",
+]

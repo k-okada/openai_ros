@@ -3,11 +3,16 @@ openai_ros
 
 ROS1/ROS2 wrapper for (OpenAI Python Library)[https://pypi.org/project/openai/].
 
-`requirements.txt` pins `openai==2.0.0` on python3.8/3.9 interpreters (e.g.
-ROS1/`catkin_virtualenv` on a stock Ubuntu 20.04) and `openai==3.60.0` on
-python3.10+ (ROS1 on Ubuntu 24.04, or any ROS2 distro) via a `python_version`
-marker -- openai's own `Requires-Python` has crept up release over release,
-so one pin can't cover both.
+Both ROS versions build an isolated Python environment for this package
+rather than touching the ambient one -- ROS1 via `catkin_virtualenv`
+(`requirements.txt`), ROS2 via [`uv`](https://docs.astral.sh/uv/)
+(`pyproject.toml`/`uv.lock`, synced into `share/openai_ros/venv` at build
+time; `uv` itself is fetched automatically, pinned, nothing to install by
+hand). Both pin `openai==2.0.0` on python3.8/3.9 interpreters (e.g. a stock
+Ubuntu 20.04) and `openai==3.60.0` on python3.10+ (e.g. ROS1 on Ubuntu 24.04,
+or any current ROS2 distro) via a `python_version` marker -- openai's own
+`Requires-Python` has crept up release over release, so one pin can't cover
+both.
 
 How to start program
 --------------------

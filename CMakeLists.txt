@@ -18,12 +18,66 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
   )
 
   # openai_ros is not a JSK package, so it doesn't use
-  # jsk_ros1_ros2_compat: openai==3.60.0 (requirements.txt) is a plain pip
-  # install into the ambient Python environment, same as ROS1's
-  # pip_requirements export, not an isolated venv.
-  install(PROGRAMS scripts/openai_node.py scripts/ros1_node.py scripts/ros2_node.py scripts/impl.py
-    DESTINATION lib/${PROJECT_NAME}
-  )
+  # jsk_ros1_ros2_compat -- but jsk_ros1_ros2_compat's uv-venv helpers
+  # (cmake/catkin_uv.cmake) are themselves ROS2's only alternative to
+  # catkin_virtualenv (which has no ROS2 port), so this package gets its own
+  # small, standalone copy of the same approach instead of depending on it:
+  # pyproject.toml/uv.lock synced into share/${PROJECT_NAME}/venv at build
+  # time, with the installed scripts' shebang pointed at that venv's python3.
+  set(OPENAI_ROS_UV_VERSION "0.11.28")  # same pin as jsk_ros1_ros2_compat
+  set(_uv_dir ${CMAKE_CURRENT_BINARY_DIR}/uv-${OPENAI_ROS_UV_VERSION})
+  if(NOT EXISTS ${_uv_dir}/uv)
+    # no rosdep key (nor Ubuntu package) for uv -- install a pinned prebuilt
+    # binary with uv's own installer, same as jsk_ros1_ros2_compat does
+    execute_process(
+      COMMAND sh -c "curl -LsSf https://astral.sh/uv/${OPENAI_ROS_UV_VERSION}/install.sh | env UV_UNMANAGED_INSTALL=${_uv_dir} UV_NO_MODIFY_PATH=1 sh"
+      RESULT_VARIABLE _ret)
+    if(NOT _ret EQUAL 0 OR NOT EXISTS ${_uv_dir}/uv)
+      message(FATAL_ERROR "failed to install uv ${OPENAI_ROS_UV_VERSION}")
+    endif()
+  endif()
+
+  find_program(_python NAMES python3 PATHS /usr/bin NO_DEFAULT_PATH NO_CACHE)
+  if(NOT _python)
+    find_program(_python NAMES python3 NO_CACHE REQUIRED)
+  endif()
+
+  set(_venv ${CMAKE_CURRENT_BINARY_DIR}/venv)
+  set(_uv env UV_CACHE_DIR=${CMAKE_CURRENT_BINARY_DIR}/uv_cache UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=${_venv} ${_uv_dir}/uv)
+  # re-run configure (and so `uv sync`) when the lock file changes
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/pyproject.toml ${CMAKE_CURRENT_SOURCE_DIR}/uv.lock)
+  foreach(_cmd
+      "venv;--relocatable;--system-site-packages;--python;${_python};--allow-existing;${_venv}"
+      "sync;--frozen;--no-dev;--no-install-project")
+    execute_process(COMMAND ${_uv} ${_cmd}
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} RESULT_VARIABLE _ret)
+    if(NOT _ret EQUAL 0)
+      message(FATAL_ERROR "uv ${_cmd} failed for ${PROJECT_NAME}")
+    endif()
+  endforeach()
+  # some wheels ship site-packages modules with an executable
+  # "#!/usr/bin/env python" shebang (e.g. protobuf's _parameterized.py),
+  # which is wrong for a venv and trips up rpm builds
+  execute_process(COMMAND find ${_venv}/lib -name "*.py" -type f -perm /111 -exec chmod a-x {} +)
+
+  install(DIRECTORY ${_venv}/
+    DESTINATION share/${PROJECT_NAME}/venv
+    USE_SOURCE_PERMISSIONS
+    PATTERN ".lock" EXCLUDE)
+
+  foreach(_script openai_node.py ros1_node.py ros2_node.py impl.py)
+    get_filename_component(_script_abs scripts/${_script} ABSOLUTE)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_script_abs})
+    set(_script_out ${CMAKE_CURRENT_BINARY_DIR}/venv_scripts/${_script})
+    file(READ ${_script_abs} _content)
+    string(REGEX REPLACE "^#![^\n]*python[^\n]*\n" "#!${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME}/venv/bin/python3\n" _content "${_content}")
+    file(WRITE ${_script_out} "${_content}")
+    # colcon --symlink-install symlinks straight to this file rather than
+    # going through install()'s own chmod, so it needs +x set directly.
+    execute_process(COMMAND chmod +x ${_script_out})
+    install(PROGRAMS ${_script_out} DESTINATION lib/${PROJECT_NAME})
+  endforeach()
 
   ament_export_dependencies(rosidl_default_runtime)
   ament_package()
