@@ -13,6 +13,7 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
     srv/Completion.srv
     srv/ChatCompletions.srv
     srv/AudioSpeech.srv
+    srv/GenerateImage.srv
     DEPENDENCIES std_msgs
   )
 
@@ -51,6 +52,7 @@ add_service_files(
   Completion.srv
   ChatCompletions.srv
   AudioSpeech.srv
+  GenerateImage.srv
 )
 
 generate_messages(

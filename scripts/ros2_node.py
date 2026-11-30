@@ -12,7 +12,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 
 import impl
 from openai_ros.msg import StringArray
-from openai_ros.srv import AudioSpeech, ChatCompletions, Completion, Embedding
+from openai_ros.srv import AudioSpeech, ChatCompletions, Completion, Embedding, GenerateImage
 
 
 def _fill(res, result):
@@ -51,6 +51,7 @@ class OpenAINode(Node):
             self.create_service(AudioSpeech, 'audio_speech', self._audio_speech_servicer)
 
         self.create_service(Embedding, 'get_embedding', self._embedding_servicer)
+        self.create_service(GenerateImage, 'generate_image', self._generate_image_servicer)
 
     def _get_param(self, name, default):
         self.declare_parameter(name, default)
@@ -70,6 +71,9 @@ class OpenAINode(Node):
 
     def _embedding_servicer(self, req, res):
         return _fill(res, impl.embedding_servicer(req))
+
+    def _generate_image_servicer(self, req, res):
+        return _fill(res, impl.generate_image_servicer(req))
 
 
 def main():

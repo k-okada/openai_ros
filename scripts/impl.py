@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 from typing import Optional
 
@@ -150,3 +151,25 @@ def embedding_servicer(req):
         prompt_tokens=response.usage.prompt_tokens,
         total_tokens=response.usage.total_tokens,
     )
+
+def generate_image_servicer(req):
+    global client
+
+    try:
+        kwargs = dict(model=req.model, prompt=req.prompt)
+        if req.size:
+            kwargs['size'] = req.size
+        if req.quality:
+            kwargs['quality'] = req.quality
+        if req.background:
+            kwargs['background'] = req.background
+        if len(req.reference_image) > 0:
+            reference = io.BytesIO(bytes(req.reference_image))
+            reference.name = 'reference.' + (req.reference_image_format or 'png')
+            response = client.images.edit(image=[reference], input_fidelity='high', **kwargs)
+        else:
+            response = client.images.generate(**kwargs)
+        return dict(content=base64.b64decode(response.data[0].b64_json))
+    except Exception as e:
+        logger.error("generate_image_servicer failed: {}".format(e))
+        return dict(content=b"")

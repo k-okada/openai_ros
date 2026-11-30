@@ -1,3 +1,10 @@
 distro<2,>=1.7.0
-openai==1.58.1
+# 1.109.1: last 1.x release before openai's 2.0 major bump. Tried the latest
+# (3.59.0, which brings openai's own httpx2/httpcore2 + a bumped shared h11)
+# and our own servicer-level API calls were fine, but httpx2's response
+# decoder crashed at runtime (TypeError: process() takes no keyword
+# arguments) against this environment's installed decompression lib --
+# a real incompatibility, not just pip's conflict-resolver being
+# conservative. Stay on 1.109.1 until that's resolved upstream or here.
+openai==1.109.1
 httpx==0.28.1

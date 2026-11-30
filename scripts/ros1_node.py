@@ -11,7 +11,8 @@ import impl
 from openai_ros.msg import StringArray
 from openai_ros.srv import (AudioSpeech, AudioSpeechResponse, ChatCompletions,
                             ChatCompletionsResponse, Completion,
-                            CompletionResponse, Embedding, EmbeddingResponse)
+                            CompletionResponse, Embedding, EmbeddingResponse,
+                            GenerateImage, GenerateImageResponse)
 
 
 class _RospyLogger:
@@ -56,6 +57,10 @@ def embedding_servicer(req):
     return _fill(EmbeddingResponse(), impl.embedding_servicer(req))
 
 
+def generate_image_servicer(req):
+    return _fill(GenerateImageResponse(), impl.generate_image_servicer(req))
+
+
 def main():
     pub = rospy.Publisher('available_models', StringArray, queue_size=1, latch=True)
     rospy.init_node('openai_node', anonymous=True)
@@ -81,6 +86,7 @@ def main():
         rospy.Service('audio_speech', AudioSpeech, audio_speech_servicer)
 
     rospy.Service("get_embedding", Embedding, embedding_servicer)
+    rospy.Service("generate_image", GenerateImage, generate_image_servicer)
 
     rospy.spin()
 
