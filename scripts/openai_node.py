@@ -285,24 +285,38 @@ else:
             return res
 
         def chat_completions_servicer(self, req):
+            # Confirmed real incident: an uncaught exception here (e.g. a
+            # transient OpenAI API error) leaves this service call's
+            # future pending forever on the CALLER's side, hanging the
+            # caller's VQA loop indefinitely on the very next trigger --
+            # the process stays alive (near-0% CPU) but never answers
+            # again. Always return a response, matching
+            # audio_speech_servicer's own try/except right below.
             res = ChatCompletionsResponse()
 
-            kwargs = dict(model=req.model, messages=json.loads(req.messages),
-                          temperature=req.temperature, frequency_penalty=req.frequency_penalty)
-            if req.max_tokens > 0:
-                kwargs['max_tokens'] = req.max_tokens
-            response = self.client.chat.completions.create(**kwargs)
+            try:
+                kwargs = dict(model=req.model, messages=json.loads(req.messages),
+                              temperature=req.temperature, frequency_penalty=req.frequency_penalty)
+                if req.max_tokens > 0:
+                    kwargs['max_tokens'] = req.max_tokens
+                response = self.client.chat.completions.create(**kwargs)
 
-            res.finish_reason = response.choices[0].finish_reason
-            res.content = response.choices[0].message.content
-            res.model = response.model
-            res.completion_tokens = response.usage.completion_tokens
-            res.prompt_tokens = response.usage.prompt_tokens
-            res.total_tokens = response.usage.total_tokens
-
-            # When response is not working, completion_tokens is None, which chase error on CompleteResponse format(int32)
-            if not isinstance(res.completion_tokens, int):
+                res.finish_reason = response.choices[0].finish_reason
+                res.content = response.choices[0].message.content
+                res.model = response.model
+                res.completion_tokens = response.usage.completion_tokens
+                res.prompt_tokens = response.usage.prompt_tokens
+                res.total_tokens = response.usage.total_tokens
+                # When response is not working, completion_tokens is None, which chase error on CompleteResponse format(int32)
+                if not isinstance(res.completion_tokens, int):
+                    res.completion_tokens = -1
+            except Exception as e:
+                rospy.logerr("chat_completions_servicer failed: {}".format(e))
+                res.finish_reason = "error"
+                res.content = ""
                 res.completion_tokens = -1
+                res.prompt_tokens = -1
+                res.total_tokens = -1
             return res
 
         def audio_speech_servicer(self, req):
