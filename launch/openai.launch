@@ -1,11 +1,39 @@
 <launch>
-  <arg name="key" default="$(env OPENAI_API_KEY)" />
+  <arg name="key" default="$(optenv OPENAI_API_KEY)" />
   <arg name="max_tokens" default="256" />
-  <arg name="model" default="text-davinci-003" />
+  <arg name="model" default="gpt-4o-mini"
+       doc="with local_llm:=true, one of qwen3vl-2b/4b/8b instead -- see serve_local_vlm.sh for the alias-to-GGUF-repo mapping" />
+  <arg name="endpoint" default="" />
+  <arg name="azure_api_version" default="2024-07-01-preview" />
 
-  <node pkg="openai_ros" type="openai_node.py" name="openai" output="screen">
+  <!-- local_llm:=true serves `model` locally with llama.cpp instead of
+       talking to the real OpenAI API (or Azure/another endpoint); see
+       ./openai.launch.xml's (ROS2) own comment for the full rationale and
+       caveats, this is the same mechanism via roslaunch/rosrun private
+       params instead of ROS2's <executable>/ros-args -p. -->
+  <arg name="local_llm" default="false" />
+  <arg name="local_llm_port" default="28000" />
+  <arg name="local_llm_n_gpu_layers" default="99" />
+  <arg name="local_llm_ctx_size" default="8192" />
+  <arg name="local_llm_startup_timeout" default="900" />
+
+  <node pkg="openai_ros" type="serve_local_vlm.sh" name="llama_server"
+        args="$(arg model) $(arg local_llm_port) $(arg local_llm_n_gpu_layers) $(arg local_llm_ctx_size)"
+        output="screen" if="$(arg local_llm)" />
+
+  <node pkg="openai_ros" type="launch_openai_node_when_ready.sh" name="openai"
+        args="$(arg local_llm_port) $(arg local_llm_startup_timeout)
+              _endpoint:=http://localhost:$(arg local_llm_port)/v1
+              _key:=not-needed-for-local-llama-cpp
+              _model:=$(arg model)
+              _max_tokens:=$(arg max_tokens)"
+        output="screen" if="$(arg local_llm)" />
+
+  <node pkg="openai_ros" type="openai_node.py" name="openai" output="screen" unless="$(arg local_llm)">
     <param name="key" value="$(arg key)" />
     <param name="max_tokens" value="$(arg max_tokens)" />
     <param name="model" value="$(arg model)" />
-  </node>  
+    <param name="endpoint" value="$(arg endpoint)" />
+    <param name="azure_api_version" value="$(arg azure_api_version)" />
+  </node>
 </launch>

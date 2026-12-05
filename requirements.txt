@@ -1,1 +1,18 @@
-openai==1.3.0
+distro<2,>=1.7.0
+# openai's own Requires-Python crept up release over release (>=3.8 through
+# 2.0.0, >=3.9 up to ~2.4x, >=3.10 from ~2.5x/3.x on), so one pin can't cover
+# both a stock Ubuntu 20.04 (python3.8) box and a current one. Split on
+# python_version instead (a plain pip/PEP 508 environment marker, resolved
+# per-interpreter by both catkin_virtualenv's pip-compile and a plain ROS2
+# ambient `pip install`):
+#  - python3.8/3.9 (e.g. ROS1 on Ubuntu 20.04): 2.0.0, the newest release
+#    that still supports them.
+#  - python3.10+ (e.g. ROS1 on Ubuntu 24.04, or any ROS2 distro): 3.60.0,
+#    latest as of 2026-11-30. An earlier attempt at 3.59.0 against this
+#    environment's ambient pip setup appeared to crash in httpx's response
+#    decoder, but that did not reproduce at 3.60.0 -- verified
+#    chat_completions/embedding/vision/generate_image all work cleanly via
+#    samples/test.py. Let pip resolve httpx/httpx2 from openai's own
+#    dependency instead of pinning it directly.
+openai==2.0.0; python_version < "3.10"
+openai==3.60.0; python_version >= "3.10"
