@@ -65,8 +65,15 @@ roslaunch openai_ros openai.launch endpoint:=http://localhost:8000/v1 key:=dummy
 The same source runs under ROS2 as-is (`scripts/impl.py` holds the ROS-agnostic
 OpenAI-calling code; `scripts/ros1_node.py`/`scripts/ros2_node.py` are thin,
 version-specific wiring that `scripts/openai_node.py` dispatches to based on
-`$ROS_VERSION`). There's no `.launch.py` yet, so start the node directly with
-`ros2 run`:
+`$ROS_VERSION`). [`launch/openai.launch.xml`](launch/openai.launch.xml) is the
+ROS2 port of `openai.launch` above (same args):
+
+```
+$ export OPENAI_API_KEY="xxxxxxxxx"
+$ ros2 launch openai_ros openai.launch.xml model:=gpt-4o-mini
+```
+
+or start the node directly with `ros2 run` instead:
 
 ```
 $ export OPENAI_API_KEY="xxxxxxxxx"

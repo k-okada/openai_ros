@@ -31,8 +31,12 @@ class OpenAINode(Node):
 
         endpoint = self._get_param('endpoint', '') or None
         backend = self._get_param('backend', '') or None  # openai or azure or None.
+        # None (not ''): OpenAI()/AzureOpenAI() only fall back to the
+        # OPENAI_API_KEY env var when api_key is None -- an explicit ''
+        # short-circuits that fallback and fails even with the env var set.
+        key = self._get_param('key', '') or None
 
-        ok = impl.setup(self.get_logger(), backend=backend, endpoint_url=endpoint, key=self._get_param('key', ''),
+        ok = impl.setup(self.get_logger(), backend=backend, endpoint_url=endpoint, key=key,
                         azure_api_version=self._get_param('azure_api_version', '2024-07-01-preview'),
                         max_tokens_=self._get_param('max_tokens', 256),
                         model_=self._get_param('model', 'gpt-4o-mini'))

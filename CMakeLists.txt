@@ -66,6 +66,11 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
     USE_SOURCE_PERMISSIONS
     PATTERN ".lock" EXCLUDE)
 
+  # Only openai_node.py is a real entry point (`ros2 run openai_ros
+  # openai_node.py`); ros1_node.py/ros2_node.py/impl.py are plain modules it
+  # imports (`import ros2_node` et al.) and must stay on disk next to it to
+  # be importable, but installing them as non-executable FILES (rather than
+  # PROGRAMS) keeps them from showing up as their own `ros2 run` targets.
   foreach(_script openai_node.py ros1_node.py ros2_node.py impl.py)
     get_filename_component(_script_abs scripts/${_script} ABSOLUTE)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_script_abs})
@@ -73,11 +78,25 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
     file(READ ${_script_abs} _content)
     string(REGEX REPLACE "^#![^\n]*python[^\n]*\n" "#!${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME}/venv/bin/python3\n" _content "${_content}")
     file(WRITE ${_script_out} "${_content}")
-    # colcon --symlink-install symlinks straight to this file rather than
-    # going through install()'s own chmod, so it needs +x set directly.
-    execute_process(COMMAND chmod +x ${_script_out})
-    install(PROGRAMS ${_script_out} DESTINATION lib/${PROJECT_NAME})
+    if(_script STREQUAL "openai_node.py")
+      # colcon --symlink-install symlinks straight to this file rather than
+      # going through install()'s own chmod, so it needs +x set directly.
+      execute_process(COMMAND chmod +x ${_script_out})
+      install(PROGRAMS ${_script_out} DESTINATION lib/${PROJECT_NAME})
+    else()
+      install(FILES ${_script_out} DESTINATION lib/${PROJECT_NAME})
+    endif()
   endforeach()
+
+  # samples/test.py: a runnable manual-test script (not imported by anything),
+  # so it's the one other thing that should show up under `ros2 run
+  # openai_ros <tab>`. Plain system python3 is enough -- it only talks to
+  # openai_node.py over ROS services, never imports the openai SDK itself --
+  # so it skips the venv-shebang rewrite above.
+  install(PROGRAMS samples/test.py DESTINATION lib/${PROJECT_NAME})
+
+  install(DIRECTORY launch
+    DESTINATION share/${PROJECT_NAME})
 
   ament_export_dependencies(rosidl_default_runtime)
   ament_package()

@@ -13,7 +13,7 @@ endpoint = None  # 'chat' or 'legacy', set by setup()
 available_models = []
 
 
-def setup(log, backend: Optional[str] = None, endpoint_url: Optional[str] = None, key: str = '',
+def setup(log, backend: Optional[str] = None, endpoint_url: Optional[str] = None, key: Optional[str] = None,
           azure_api_version: str = '2024-07-01-preview', max_tokens_: int = 256, model_: str = 'gpt-4o-mini'):
     global client, max_tokens, model, logger, endpoint, available_models
     logger = log

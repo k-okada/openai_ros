@@ -1,0 +1,21 @@
+<launch>
+  <!-- ROS2 port of ../openai.launch (ROS1): standalone launch for openai_node.py
+       on its own, e.g. manual testing with `ros2 launch openai_ros openai.launch.xml`.
+       A full stack (database_talker's database_logger.launch.xml) instead loads
+       the key from a credentials file via print_credential.py; this one
+       matches ROS1's $(optenv OPENAI_API_KEY) here instead. -->
+  <arg name="key" default="$(env OPENAI_API_KEY '')"
+       description="falls back further to impl.py's own OPENAI_API_KEY env-var check if left empty, same effect either way" />
+  <arg name="max_tokens" default="256" />
+  <arg name="model" default="gpt-4o-mini" />
+  <arg name="endpoint" default="" />
+  <arg name="azure_api_version" default="2024-07-01-preview" />
+
+  <node pkg="openai_ros" exec="openai_node.py" name="openai" output="screen">
+    <param name="key" value="$(var key)" />
+    <param name="max_tokens" value="$(var max_tokens)" />
+    <param name="model" value="$(var model)" />
+    <param name="endpoint" value="$(var endpoint)" />
+    <param name="azure_api_version" value="$(var azure_api_version)" />
+  </node>
+</launch>
