@@ -17,19 +17,23 @@ both.
 How to start program
 --------------------
 
-Start from sample lamuch file
+### ROS1
+
+Start from the sample launch file:
+
 ```
 $ export OPENAI_API_KEY="xxxxxxxxx"
 $ roslaunch openai_ros openai.launch model:=gpt-4o-mini
 ```
 
-or
+or pass the key explicitly instead of relying on the environment variable:
 
 ```
 $ roslaunch openai_ros openai.launch key:="xxxxxxxx" model:=gpt-4o-mini
 ```
 
-or put following code within your launch file.
+or put the following within your own launch file:
+
 ```
   <group ns="openai">
     <node pkg="openai_ros" type="openai_node.py" name="openai" output="screen">
@@ -37,28 +41,33 @@ or put following code within your launch file.
     </node>
   </group>
 ```
-The contents of `openai_credentials.json` file is something like
+The contents of `openai_credentials.json` look like:
 ```
 key: xxxxxxxxx
 max_tokens: 256
 model: gpt-4o-mini
 ```
 
-When you want to use Azure OpenAI, run
+When you want to use Azure OpenAI, run:
 
 ```
-roslaunch openai_ros openai.launch endpoint:="https://xxxxxxx.azure.com" key:="<api key>" model:="<deployed chat model instance name>"  
+$ roslaunch openai_ros openai.launch endpoint:="https://xxxxxxx.azure.com" key:="<api key>" model:="<deployed chat model instance name>"
 ```
 
-When you use Azure OpenAI, firstly please prepare some chat or completion model instance deployment to start the node. (e.g. gpt-4o-mini)
-And please prepare other model instances according to which functionalities you want to use (e.g. Embedding, Audio generation and so on)
+When you use Azure OpenAI, first prepare a chat or completion model instance
+deployment to start the node (e.g. `gpt-4o-mini`), and prepare other model
+instances according to which functionalities you want to use (e.g.
+embedding, audio generation and so on).
 
-
-And when you want to use [llama-cpp-python], run
+And when you want to use [llama-cpp-python][], run:
 
 ```
-roslaunch openai_ros openai.launch endpoint:=http://localhost:8000/v1 key:=dummy model:="<model name you used for server>"
+$ roslaunch openai_ros openai.launch endpoint:=http://localhost:8000/v1 key:=dummy model:="<model name you used for server>"
 ```
+
+(see ["Local vision-language models"](#local-vision-language-models-via-llamacpp)
+below for `local_llm:=true`, an alternative that runs llama.cpp for you
+instead of requiring a separately-started server.)
 
 ### ROS2
 
@@ -319,3 +328,5 @@ if res.content:
 else:
     print("generation failed, check the openai_node log")
 ```
+
+[llama-cpp-python]: https://github.com/abetlen/llama-cpp-python
