@@ -91,6 +91,58 @@ Azure and llama-cpp-python work the same way as ROS1 above, just pass
 `-p endpoint:=... -p azure_api_version:=...` etc. as `-p` params instead of
 launch args.
 
+### Local vision-language models (via llama.cpp)
+
+`launch/openai.launch`/`openai.launch.xml`'s `local_llm` option serves one of
+a few small Qwen3-VL models locally with
+[llama.cpp](https://github.com/ggml-org/llama.cpp)'s own OpenAI-compatible
+server (`llama-server`) instead of talking to the real OpenAI API, then
+starts `openai_node.py` pointed at it -- same `endpoint` mechanism as the
+llama-cpp-python example above, no code changes needed:
+
+```
+$ roslaunch openai_ros openai.launch local_llm:=true model:=qwen3vl-4b
+```
+```
+$ ros2 launch openai_ros openai.launch.xml local_llm:=true model:=qwen3vl-4b
+```
+
+(`key`/`endpoint`/`azure_api_version` are unused in this mode.) `llama-server`
+itself is a prebuilt CUDA binary (~1.1GB, mostly cuBLAS) that
+`serve_local_vlm.sh` fetches into `$ROS_HOME/openai_ros/llama_cpp` (`~/.ros`
+by default -- not `~/.cache`, which is a dumping ground shared by every
+other tool on a shared workstation) on first launch, same as the GGUF model
+files below -- not installed by `CMakeLists.txt`/vendored into any `.deb`
+built from this package, and not a Python dependency either (an earlier
+attempt via `vllm` hit repeated dependency conflicts in this package's own
+`--system-site-packages` venv on top of ~9GB of torch/CUDA wheels; llama.cpp
+avoids that whole class of problem). Building the package (`catkin
+build`/`colcon build --packages-select openai_ros`) only builds the rest of
+the package; the first `roslaunch`/`ros2 launch` with `local_llm:=true` after
+that is what actually downloads llama.cpp itself.
+
+| `model` alias | GGUF repo | language model | approx. size (Q4_K_M + mmproj F16) |
+|---|---|---|---|
+| `qwen3vl-2b` | `Qwen/Qwen3-VL-2B-Instruct-GGUF` | `Qwen3VL-2B-Instruct-Q4_K_M.gguf` | ~1.9GB |
+| `qwen3vl-4b` (default) | `Qwen/Qwen3-VL-4B-Instruct-GGUF` | `Qwen3VL-4B-Instruct-Q4_K_M.gguf` | ~3.3GB |
+| `qwen3vl-8b` | `Qwen/Qwen3-VL-8B-Instruct-GGUF` | `Qwen3VL-8B-Instruct-Q4_K_M.gguf` | ~6.2GB |
+
+(see [`serve_local_vlm.sh`](scripts/serve_local_vlm.sh) for the exact
+alias-to-file mapping). Each GGUF file is downloaded by `serve_local_vlm.sh`
+into `$ROS_HOME/openai_ros/gguf` on first launch and reused from there on
+every later one -- no separate caching step needed. First launch of a new
+model can take a few minutes (GGUF download); `startup_timeout` (default
+900s) controls how long `launch_openai_node_when_ready.sh` waits on
+llama-server's `/health` endpoint before giving up and starting
+`openai_node.py` anyway.
+
+This only covers `chat_completions` (including vision -- `image_url` content
+parts work the same as against the real API) and `get_response` (routed
+through the same chat endpoint). Qwen3-VL is an image-*understanding* model,
+not an image-generation, text-to-speech, or embedding one, so
+`generate_image`, `audio_speech`, and `get_embedding` will all error against
+this endpoint.
+
 ### Parameters
 
 These are the same names as both the `.launch` args above and the ROS2 `-p` params.

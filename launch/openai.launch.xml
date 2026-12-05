@@ -7,11 +7,48 @@
   <arg name="key" default="$(env OPENAI_API_KEY '')"
        description="falls back further to impl.py's own OPENAI_API_KEY env-var check if left empty, same effect either way" />
   <arg name="max_tokens" default="256" />
-  <arg name="model" default="gpt-4o-mini" />
+  <arg name="model" default="gpt-4o-mini"
+       description="with local_llm:=true, one of qwen3vl-2b/4b/8b instead -- see serve_local_vlm.sh for the alias-to-GGUF-repo mapping" />
   <arg name="endpoint" default="" />
   <arg name="azure_api_version" default="2024-07-01-preview" />
 
-  <node pkg="openai_ros" exec="openai_node.py" name="openai" output="screen">
+  <!-- local_llm:=true serves `model` locally with llama.cpp instead of
+       talking to the real OpenAI API (or Azure/another endpoint);
+       `key`/`endpoint`/`azure_api_version` above are unused in this mode.
+       NOT covered by this mode: generate_image, audio_speech,
+       get_embedding. Qwen3-VL is an image-*understanding* model, not an
+       image-generation, text-to-speech, or embedding one; llama-server
+       doesn't expose those endpoints for it, so those three services will
+       error if called at all (the startup "chat" probe in impl.py's
+       setup() should still pass, since chat.completions.create works
+       fine). Neither llama-server itself (a prebuilt CUDA release,
+       ~1.1GB) nor the GGUF model files are vendored into this package's
+       install tree or any .deb built from it; serve_local_vlm.sh fetches
+       both into $ROS_HOME/openai_ros (~/.ros by default, not ~/.cache; a
+       shared workstation's ~/.cache is a dumping ground for every other
+       tool too) on first launch and reuses them from there on every
+       later one; no separate caching step needed. -->
+  <arg name="local_llm" default="false" />
+  <arg name="local_llm_port" default="28000"
+       description="not llama.cpp's own default (9931); also not 8000, which is likely to already be taken by some other dev server (Django, uvicorn, http.server, ...)" />
+  <arg name="local_llm_n_gpu_layers" default="99"
+       description="max layers to offload to the GPU; 99 safely means 'all of them' for every model here (none has anywhere near that many layers)" />
+  <arg name="local_llm_ctx_size" default="8192" />
+  <arg name="local_llm_startup_timeout" default="900"
+       description="seconds to wait for llama-server to report ready before giving up on starting openai_node.py -- first run of a new model needs the long end (GGUF download), a cached relaunch is usually ready within seconds" />
+
+  <executable cmd="$(exec-in-pkg serve_local_vlm.sh openai_ros) $(var model) $(var local_llm_port) $(var local_llm_n_gpu_layers) $(var local_llm_ctx_size)"
+              name="llama_server" output="screen" if="$(var local_llm)" />
+
+  <executable cmd="$(exec-in-pkg launch_openai_node_when_ready.sh openai_ros) $(var local_llm_port) $(var local_llm_startup_timeout)
+                    --ros-args
+                    -p endpoint:=http://localhost:$(var local_llm_port)/v1
+                    -p key:=not-needed-for-local-llama-cpp
+                    -p model:=$(var model)
+                    -p max_tokens:=$(var max_tokens)"
+              name="openai" output="screen" if="$(var local_llm)" />
+
+  <node pkg="openai_ros" exec="openai_node.py" name="openai" output="screen" unless="$(var local_llm)">
     <param name="key" value="$(var key)" />
     <param name="max_tokens" value="$(var max_tokens)" />
     <param name="model" value="$(var model)" />

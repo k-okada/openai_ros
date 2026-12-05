@@ -12,3 +12,12 @@ dependencies = [
     "openai==2.0.0; python_version < '3.10'",
     "openai==3.60.0; python_version >= '3.10'",
 ]
+# openai.launch(.xml)'s local_llm option (local Qwen3-VL serving) deliberately
+# does NOT add a dependency here: it uses llama.cpp's prebuilt `llama-server`
+# binary instead of a Python package (fetched at runtime by serve_local_vlm.sh,
+# not installed by this package at all) -- no Python/torch/CUDA dependency
+# tangle at all this way. An earlier attempt went through vllm (a genuine
+# Python/uv dependency) but hit repeated --system-site-packages leaks from
+# this venv (brotli, scipy, pyOpenSSL all shadowed by incompatible old Ubuntu
+# system packages) on top of ~9GB of torch/CUDA wheels; llama.cpp sidesteps
+# the whole class of problem.

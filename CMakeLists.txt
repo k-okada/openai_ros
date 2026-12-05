@@ -95,6 +95,12 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
   # so it skips the venv-shebang rewrite above.
   install(PROGRAMS samples/test.py DESTINATION lib/${PROJECT_NAME})
 
+  # openai.launch.xml's local_llm option helpers (plain system bash, no
+  # openai SDK import -- same reasoning as test.py above), installed as
+  # PROGRAMS so they can be found via $(exec-in-pkg ... openai_ros).
+  install(PROGRAMS scripts/serve_local_vlm.sh scripts/launch_openai_node_when_ready.sh
+    DESTINATION lib/${PROJECT_NAME})
+
   install(DIRECTORY launch
     DESTINATION share/${PROJECT_NAME})
 
@@ -170,6 +176,15 @@ include_directories(
 
 catkin_install_python(
   PROGRAMS scripts/openai_node.py scripts/ros1_node.py scripts/ros2_node.py scripts/impl.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+  )
+
+# launch/openai.launch's local_llm option helpers: plain bash, no
+# python/virtualenv involved at all (they only talk to llama-server over
+# HTTP, never import the openai SDK), so a plain install(PROGRAMS ...)
+# instead of catkin_install_python -- there's no venv shebang for these to
+# need rewritten.
+install(PROGRAMS scripts/serve_local_vlm.sh scripts/launch_openai_node_when_ready.sh
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
   )
 
