@@ -11,6 +11,11 @@ dependencies = [
     "distro>=1.7.0,<2",
     "openai==2.0.0; python_version < '3.10'",
     "openai==3.60.0; python_version >= '3.10'",
+    # No Brotli dependency needed: impl.py's setup() overrides Accept-
+    # Encoding to "gzip, deflate" on the OpenAI()/AzureOpenAI() client, so
+    # the server never sends a brotli-encoded response in the first place.
+    # (Avoids depending on whichever 'brotli' build this machine's
+    # include-system-site-packages=true venv happens to shadow in.)
 ]
 # openai.launch(.xml)'s local_llm option (local Qwen3-VL serving) deliberately
 # does NOT add a dependency here: it uses llama.cpp's prebuilt `llama-server`
