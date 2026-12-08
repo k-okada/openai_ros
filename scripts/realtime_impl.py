@@ -121,6 +121,7 @@ class RealtimeClient(object):
         # so the echo of the answer is never heard, nor the user who speaks during it
         self.barge_in = barge_in
         self.spoke_at = None  # time.monotonic() when the last answer was played to its end
+        self.muted = False  # the microphone is sent as silence now (barge_in false)
         self.callbacks = callbacks
         self.resampler = Resampler(input_rate, API_RATE, input_channels)
         # warn once when the input audio has been silent this long (seconds, 0.0 not to), e.g. of a microphone not
@@ -277,9 +278,15 @@ class RealtimeClient(object):
             self.logger.info('realtime: the input audio comes again')
         pcm = self.resampler(bytes(data))
         self._check_silence(pcm)
-        if not self.barge_in and pcm and (self.speaking or (
-                self.spoke_at is not None and time.monotonic() - self.spoke_at < ECHO_TAIL)):
-            pcm = bytes(len(pcm))
+        if not self.barge_in and pcm:
+            muted = self.speaking or (self.spoke_at is not None and time.monotonic() - self.spoke_at < ECHO_TAIL)
+            if muted != self.muted:
+                self.muted = muted
+                self.logger.debug('realtime: the microphone {} (barge_in false)'.format(
+                    'muted while the answer is played' if muted else
+                    'back, {:.1f} s after the answer'.format(time.monotonic() - self.spoke_at)))
+            if muted:
+                pcm = bytes(len(pcm))
         if pcm:
             self.send({'type': 'input_audio_buffer.append', 'audio': base64.b64encode(pcm).decode('ascii')})
 
