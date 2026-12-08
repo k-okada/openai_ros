@@ -204,7 +204,7 @@ def generate_image_servicer(req):
         if len(req.reference_image) > 0:
             reference = io.BytesIO(bytes(req.reference_image))
             reference.name = 'reference.' + (req.reference_image_format or 'png')
-            response = client.images.edit(image=[reference], input_fidelity='high', **kwargs)
+            response = client.images.edit(image=[reference], **kwargs)
         else:
             response = client.images.generate(**kwargs)
         logger.info("generate_image_servicer: {:.2f}s".format(time.monotonic() - start))
