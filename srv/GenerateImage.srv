@@ -1,0 +1,9 @@
+string model
+string prompt
+uint8[] reference_image
+string reference_image_format
+string size
+string quality
+string background
+---
+uint8[] content
