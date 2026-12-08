@@ -1,0 +1,64 @@
+# Build openai_ros and run its tests, which need neither network to OpenAI nor a key: the test of
+# realtime_node.py runs against a mock of the Realtime API (test/mock_realtime_server.py).
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ros1:
+    # ROS One (ROS 1 on Ubuntu 24.04, https://ros.packages.techfak.net)
+    runs-on: ubuntu-24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup ROS One
+        run: |
+          set -x
+          sudo curl -sSL https://ros.packages.techfak.net/gpg.key -o /etc/apt/keyrings/ros-one-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/ros-one-keyring.gpg] https://ros.packages.techfak.net noble main" | sudo tee /etc/apt/sources.list.d/ros1.list
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y python3-rosdep ros-one-catkin python3-catkin-tools ros-one-rosbash
+          sudo rosdep init
+          echo "yaml https://ros.packages.techfak.net/ros-one.yaml ubuntu" | sudo tee /etc/ros/rosdep/sources.list.d/1-ros-one.list
+          rosdep update
+          mkdir -p $HOME/ws/src
+          ln -s $GITHUB_WORKSPACE $HOME/ws/src/openai_ros
+          source /opt/ros/one/setup.bash
+          rosdep install -qq -r -y --from-paths $HOME/ws/src --ignore-src || echo "OK"
+        shell: bash
+      - name: Build and test
+        run: |
+          source /opt/ros/one/setup.bash
+          set -x
+          cd $HOME/ws
+          catkin build --no-status openai_ros
+          catkin run_tests --no-status openai_ros
+          catkin_test_results build/openai_ros
+        shell: bash
+
+  ros2:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ROS_DISTRO: [jazzy, lyrical]
+    container: ros:${{ matrix.ROS_DISTRO }}-ros-base
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/openai_ros
+      - name: Build and test
+        run: |
+          set -x
+          apt-get update -qq
+          apt-get install -qq -y curl python3-colcon-common-extensions
+          rosdep update
+          rosdep install -qq -r -y --from-paths src --ignore-src || echo "OK"
+          . /opt/ros/${{ matrix.ROS_DISTRO }}/setup.sh
+          colcon build --event-handlers console_direct+
+          colcon test --event-handlers console_direct+
+          colcon test-result --verbose
+        shell: bash
