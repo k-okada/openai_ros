@@ -71,14 +71,15 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
   # imports (`import ros2_node` et al.) and must stay on disk next to it to
   # be importable, but installing them as non-executable FILES (rather than
   # PROGRAMS) keeps them from showing up as their own `ros2 run` targets.
-  foreach(_script openai_node.py ros1_node.py ros2_node.py impl.py)
+  foreach(_script openai_node.py ros1_node.py ros2_node.py impl.py
+      realtime_node.py realtime_ros1.py realtime_ros2.py realtime_impl.py)
     get_filename_component(_script_abs scripts/${_script} ABSOLUTE)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_script_abs})
     set(_script_out ${CMAKE_CURRENT_BINARY_DIR}/venv_scripts/${_script})
     file(READ ${_script_abs} _content)
     string(REGEX REPLACE "^#![^\n]*python[^\n]*\n" "#!${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME}/venv/bin/python3\n" _content "${_content}")
     file(WRITE ${_script_out} "${_content}")
-    if(_script STREQUAL "openai_node.py")
+    if(_script STREQUAL "openai_node.py" OR _script STREQUAL "realtime_node.py")
       # colcon --symlink-install symlinks straight to this file rather than
       # going through install()'s own chmod, so it needs +x set directly.
       execute_process(COMMAND chmod +x ${_script_out})
@@ -176,6 +177,7 @@ include_directories(
 
 catkin_install_python(
   PROGRAMS scripts/openai_node.py scripts/ros1_node.py scripts/ros2_node.py scripts/impl.py
+    scripts/realtime_node.py scripts/realtime_ros1.py scripts/realtime_ros2.py scripts/realtime_impl.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
   )
 
