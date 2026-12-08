@@ -1,0 +1,22 @@
+<launch>
+  <!-- realtime_node.py with ~speech_recognition_topic (its audio input unused) against
+       mock_realtime_server.py (no network, no key), as speech_realtime.launch
+       without ros_speech_recognition, whose results the check publishes -->
+  <arg name="port" default="28767" />
+  <arg name="log" default="/tmp/openai_ros_test_speech_realtime_ros1.log" />
+  <node name="mock_realtime_server" pkg="openai_ros" type="mock_realtime_server.py"
+        args="$(arg port) $(arg log) 3.0" output="screen" />
+  <node name="realtime" pkg="openai_ros" type="realtime_node.py" output="screen">
+    <remap from="~input_audio" to="/realtime/unused_input_audio" />
+    <param name="key" value="not-needed-for-the-mock" />
+    <param name="url" value="ws://127.0.0.1:$(arg port)/v1/realtime" />
+    <param name="language" value="ja" />
+    <param name="transcription_model" value="" />
+    <param name="expect_audio_input" value="false" />
+    <param name="speech_recognition_topic" value="/speech_to_text" />
+    <param name="silence_warning" value="0.0" />
+  </node>
+  <test test-name="test_speech_realtime" pkg="openai_ros" type="check_speech_realtime.py" time-limit="120">
+    <param name="log" value="$(arg log)" />
+  </test>
+</launch>

@@ -1,0 +1,20 @@
+<launch>
+  <!-- realtime_node.py with ignore_blank, barge_in:=false and vad_threshold against mock_realtime_server.py -->
+  <arg name="port" default="28769" />
+  <arg name="log" default="/tmp/openai_ros_test_realtime_ignore_blank_ros1.log" />
+  <node name="mock_realtime_server" pkg="openai_ros" type="mock_realtime_server.py"
+        args="$(arg port) $(arg log)" output="screen" />
+  <node name="realtime" pkg="openai_ros" type="realtime_node.py" output="screen">
+    <remap from="~input_audio" to="/audio" />
+    <param name="key" value="not-needed-for-the-mock" />
+    <param name="url" value="ws://127.0.0.1:$(arg port)/v1/realtime" />
+    <param name="language" value="ja" />
+    <param name="ignore_blank" value="true" />
+    <param name="barge_in" value="false" />
+    <param name="vad_threshold" value="0.8" />
+  </node>
+  <test test-name="test_realtime_ignore_blank" pkg="openai_ros" type="check_realtime.py" time-limit="120">
+    <param name="log" value="$(arg log)" />
+    <param name="mode" value="ignore_blank" />
+  </test>
+</launch>

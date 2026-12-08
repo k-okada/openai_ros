@@ -33,6 +33,11 @@
   <exec_depend>audio_capture</exec_depend>
   <exec_depend>audio_play</exec_depend>
 
+  <test_depend condition="$ROS_VERSION == 1">rostest</test_depend>
+  <test_depend condition="$ROS_VERSION == 2">launch_testing_ament_cmake</test_depend>
+  <test_depend condition="$ROS_VERSION == 2">launch_testing_ros</test_depend>
+  <test_depend condition="$ROS_VERSION == 2">ament_index_python</test_depend>
+
   <member_of_group>rosidl_interface_packages</member_of_group>
 
   <export>

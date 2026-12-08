@@ -108,6 +108,16 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
   install(DIRECTORY launch
     DESTINATION share/${PROJECT_NAME})
 
+  if(BUILD_TESTING)
+    # realtime_node.py against a mock of the Realtime API (no network, no key)
+    find_package(launch_testing_ament_cmake REQUIRED)
+    add_launch_test(test/test_realtime_launch_test.py TIMEOUT 180)
+    # ignore_blank, barge_in false and vad_threshold
+    add_launch_test(test/test_realtime_ignore_blank_launch_test.py TIMEOUT 180)
+    # ~speech_recognition_topic and ~cancel of realtime_node.py, with the mock
+    add_launch_test(test/test_speech_realtime_launch_test.py TIMEOUT 180)
+  endif()
+
   ament_export_dependencies(rosidl_default_runtime)
   ament_package()
 
@@ -184,6 +194,19 @@ catkin_install_python(
     scripts/audio_devices.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
   )
+
+if(CATKIN_ENABLE_TESTING)
+  # realtime_node.py against a mock of the Realtime API (no network, no key):
+  # the mock needs websockets of the virtualenv, so it is installed (with the
+  # shebang of the virtualenv) by catkin_install_python, and is not
+  # executable in the source tree, where roslaunch would find it twice
+  catkin_install_python(PROGRAMS test/mock_realtime_server.py
+    DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
+  find_package(rostest REQUIRED)
+  add_rostest(test/test_realtime.test)
+  add_rostest(test/test_realtime_ignore_blank.test)
+  add_rostest(test/test_speech_realtime.test)
+endif()
 
 # launch/openai.launch's local_llm option helpers: plain bash, no
 # python/virtualenv involved at all (they only talk to llama-server over
