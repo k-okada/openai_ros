@@ -217,13 +217,16 @@ class RealtimeClient(object):
             self.dropped_item = None
         self._set_speaking(False)
         self.running = True
-        self.send({'type': 'session.update', 'session': self.session_config()})
+        session = self.session_config()
+        self.send({'type': 'session.update', 'session': session})
         threading.Thread(target=self._receive, daemon=True).start()
         threading.Thread(target=self._play, args=(generation,), daemon=True).start()
         self.audio_at = time.monotonic()
         if self.silence_warning:
             threading.Thread(target=self._watch_audio, args=(generation,), daemon=True).start()
         self.logger.info('realtime: connected to {} ({})'.format(self.url, self.model))
+        # what the model is told: ~instructions, or the default one of ~language
+        self.logger.info('realtime: instructions: {}'.format(session.get('instructions', '(none)')))
 
     def start_retrying(self, ok, interval=3.0):
         "start(), again every interval seconds while it fails and ok() (e.g. not shutdown); True when connected."
