@@ -102,6 +102,9 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
   install(PROGRAMS scripts/serve_local_vlm.sh scripts/launch_openai_node_when_ready.sh
     DESTINATION lib/${PROJECT_NAME})
 
+  # the audio devices of this computer, printed by the launch files (plain python3)
+  install(PROGRAMS scripts/audio_devices.py DESTINATION lib/${PROJECT_NAME})
+
   install(DIRECTORY launch
     DESTINATION share/${PROJECT_NAME})
 
@@ -178,6 +181,7 @@ include_directories(
 catkin_install_python(
   PROGRAMS scripts/openai_node.py scripts/ros1_node.py scripts/ros2_node.py scripts/impl.py
     scripts/realtime_node.py scripts/realtime_ros1.py scripts/realtime_ros2.py scripts/realtime_impl.py
+    scripts/audio_devices.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
   )
 

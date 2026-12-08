@@ -1,0 +1,87 @@
+<launch>
+  <!-- ROS2 port of ./realtime.launch (ROS1): a spoken conversation by the
+       OpenAI Realtime API (realtime_node.py), the microphone (audio_capture)
+       to the model and its answer to the speaker (audio_play); see README.md. -->
+  <arg name="key" default="$(env OPENAI_API_KEY '')" />
+  <arg name="model" default="gpt-realtime-2.1" />
+  <arg name="url" default="wss://api.openai.com/v1/realtime" />
+  <arg name="voice" default="marin" />
+  <arg name="instructions" default="" />
+  <arg name="language" default="" description="ISO-639-1 language of the user (e.g. ja) for the transcription, or empty to detect it; with no instructions, the model is also asked to answer in it" />
+  <arg name="output_modality" default="audio" description="audio (speech and its transcript) or text" />
+  <arg name="transcription_model" default="gpt-4o-mini-transcribe" description="the transcription of the user (input_transcript), or empty for none" />
+  <arg name="turn_detection" default="server_vad" description="server_vad or semantic_vad (turns and barge-in detected by the API)" />
+  <arg name="playback_lead" default="0.2" description="seconds of the answer published ahead of its playback, which a barge-in cannot drop" />
+  <arg name="silence_warning" default="10.0" description="warn when the input audio is silent, or does not come, this long (seconds, 0.0 not to)" />
+  <arg name="vad_threshold" default="0.5" description="how loud a turn must be for the server VAD (0..1), e.g. 0.7-0.8 not to take the echo of the answer or the people around for a turn" />
+  <arg name="noise_reduction" default="far_field" description="noise reduction of the input audio: far_field (a microphone of a robot or a laptop), near_field (a headset), or empty" />
+  <arg name="ignore_blank" default="false" description="true: answer and barge in only on a turn whose transcript is not blank (not on noise or the echo of the answer), at the cost of waiting for the transcript" />
+  <arg name="barge_in" default="true" description="the user speaking during the answer stops it; false: with the audio input, the microphone is sent as silence while the answer is played (the echo of the answer is never heard, nor the user during it), with use_audio_input false, the interim results of speech_to_text_topic (its /interim) do not stop it" />
+
+  <arg name="launch_audio_capture" default="true" />
+  <arg name="launch_audio_play" default="true" />
+  <arg name="use_audio_input" default="true" description="false: the user is heard by a speech recognizer (speech_recognition_msgs/SpeechRecognitionCandidates of speech_to_text_topic, e.g. ros_speech_recognition), whose text is a text turn, instead of the audio of audio_capture_topic; set launch_audio_capture false too if nothing else needs the audio" />
+  <arg name="audio_capture_topic" default="/audio_capture/audio" description="the audio of the microphone (audio_common_msgs/AudioData, wave S16LE), published by audio_capture, or by another source given here" />
+  <arg name="audio_play_topic" default="/audio_play/audio" description="the audio of the answer (audio_common_msgs/AudioData, 24 kHz S16LE mono), played by audio_play, or by another player given here" />
+  <arg name="speech_to_text_topic" default="/speech_to_text" description="speech_recognition_msgs/SpeechRecognitionCandidates of a speech recognizer with use_audio_input false (ros_speech_recognition and the speech recognition of aibo-sdk publish /speech_to_text), and its /interim (std_msgs/String) for barge_in" />
+  <arg name="capture_device" default="" description="the microphone of audio_capture, e.g. plughw:1,0 (arecord -l; plughw converts the rate and the format, hw does not)" />
+  <arg name="sample_rate" default="16000" />
+  <arg name="channels" default="1" />
+  <arg name="play_device" default="" description="the speaker of audio_play, e.g. plughw:0,0 (aplay -l; plughw converts the rate and the format, hw does not)" />
+  <arg name="list_audio_devices" default="true" description="print the audio devices of this computer at the start, and warn about device and play_device" />
+  <arg name="log_level" default="info" description="debug for the transcripts of the user and the answers in the log (input_transcript, output_text), or info, warn, ..." />
+
+  <node name="audio_devices" pkg="openai_ros" exec="audio_devices.py" output="screen" if="$(var list_audio_devices)"
+        args="--capture=$(var capture_device) --play=$(var play_device)" />
+
+  <node name="audio_capture" pkg="audio_capture" exec="audio_capture_node" output="screen" if="$(var launch_audio_capture)">
+    <remap from="audio" to="$(var audio_capture_topic)" />
+    <param name="format" value="wave" />
+    <param name="sample_format" value="S16LE" />
+    <param name="depth" value="16" />
+    <param name="channels" value="$(var channels)" />
+    <param name="sample_rate" value="$(var sample_rate)" />
+    <param name="device" value="$(var capture_device)" />
+  </node>
+
+  <!-- with use_audio_input false, the text of speech_to_text_topic instead of the audio -->
+  <let name="input_audio_resolved" value="$(var audio_capture_topic)" if="$(var use_audio_input)" />
+  <let name="input_audio_resolved" value="/realtime/unused_input_audio" unless="$(var use_audio_input)" />
+  <let name="speech_recognition_topic_resolved" value="" if="$(var use_audio_input)" />
+  <let name="speech_recognition_topic_resolved" value="$(var speech_to_text_topic)" unless="$(var use_audio_input)" />
+
+  <node name="realtime" pkg="openai_ros" exec="realtime_node.py" output="screen">
+    <param name="log_level" value="$(var log_level)" type="str" />
+    <param name="expect_audio_input" value="$(var use_audio_input)" />
+    <param name="speech_recognition_topic" value="$(var speech_recognition_topic_resolved)" type="str" />
+    <remap from="~/input_audio" to="$(var input_audio_resolved)" />
+    <param name="key" value="$(var key)" />
+    <param name="model" value="$(var model)" />
+    <param name="url" value="$(var url)" />
+    <param name="voice" value="$(var voice)" />
+    <param name="instructions" value="$(var instructions)" type="str" />
+    <param name="language" value="$(var language)" type="str" />
+    <param name="output_modality" value="$(var output_modality)" />
+    <param name="transcription_model" value="$(var transcription_model)" type="str" />
+    <param name="turn_detection" value="$(var turn_detection)" type="str" />
+    <param name="playback_lead" value="$(var playback_lead)" />
+    <param name="silence_warning" value="$(var silence_warning)" />
+    <param name="vad_threshold" value="$(var vad_threshold)" />
+    <param name="noise_reduction" value="$(var noise_reduction)" />
+    <param name="ignore_blank" value="$(var ignore_blank)" />
+    <param name="barge_in" value="$(var barge_in)" />
+    <param name="input_sample_rate" value="$(var sample_rate)" />
+    <param name="input_channels" value="$(var channels)" />
+    <remap from="~/output_audio" to="$(var audio_play_topic)" />
+  </node>
+
+  <!-- the answer: 24 kHz S16LE mono, as ~/output_audio_info says -->
+  <node name="audio_play" pkg="audio_play" exec="audio_play_node" output="screen" if="$(var launch_audio_play)">
+    <remap from="audio" to="$(var audio_play_topic)" />
+    <param name="format" value="wave" />
+    <param name="sample_format" value="S16LE" />
+    <param name="channels" value="1" />
+    <param name="sample_rate" value="24000" />
+    <param name="device" value="$(var play_device)" />
+  </node>
+</launch>
