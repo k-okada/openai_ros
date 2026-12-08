@@ -330,3 +330,147 @@ else:
 ```
 
 [llama-cpp-python]: https://github.com/abetlen/llama-cpp-python
+
+### Spoken conversation (Realtime API, `realtime_node.py`)
+
+`realtime_node.py` talks with the [OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime-websocket)
+over a WebSocket: the audio of the microphone goes to the model as it comes, and the answer comes back as streaming
+audio and text, without waiting for the whole answer. The turns are detected by the API (server VAD), and when the
+user starts to speak during an answer (barge-in), the answer stops.
+
+```
+# ROS1
+export OPENAI_API_KEY="xxxxxxxxx"
+roslaunch openai_ros realtime.launch language:=ja instructions:="日本語で短く答えてください。"
+# ROS2
+ros2 launch openai_ros realtime.launch.xml language:=ja instructions:="日本語で短く答えてください。"
+```
+
+The launch files run `audio_capture` (the microphone, `launch_audio_capture`, `capture_device`) and `audio_play` (the
+speaker, `launch_audio_play`, `play_device`) of [audio_common](https://github.com/ros-drivers/audio_common) with the
+node, on `audio_capture_topic` (`/audio_capture/audio`) and `audio_play_topic` (`/audio_play/audio`); give
+`launch_audio_capture:=false audio_capture_topic:=/your/audio` to use another source of audio (or
+`launch_audio_play:=false audio_play_topic:=...` another player).
+
+At the start they print the audio devices of the computer (`list_audio_devices:=false` not to), e.g.
+
+```
+audio devices (capture_device:= of audio_capture, play_device:= of audio_play):
+  ALSA capture: plughw:1,0 (Generic: ALC1220 Analog, nothing plugged), plughw:3,0 (ArrayUAC10: USB Audio)
+  ALSA playback: plughw:0,3 (NVidia: HDMI 0), plughw:1,0 (Generic: ALC1220 Analog), plughw:3,0 (ArrayUAC10: USB Audio)
+  PulseAudio: sources alsa_input.pci-0000_09_00.6.analog-stereo, sinks ... (capture_device:=pulse / play_device:=pulse, ...)
+  use plughw:CARD,DEV rather than hw:CARD,DEV, which converts the rate and the format; CARD may be the id (e.g. plughw:ArrayUAC10,0), which stays the same when the cards are numbered otherwise
+  given: capture_device:="" play_device:="hw:0,3"
+WARNING: play_device:="hw:0,3": hw:0,3 opens the hardware as it is: it fails unless it supports the format exactly (24 kHz S16LE mono of the answer); plughw:0,3 converts the rate and the format
+```
+
+- Give `capture_device` / `play_device` as `plughw:CARD,DEV` of the list (`arecord -l`, `aplay -l`), CARD by its number or its
+  id (`plughw:ArrayUAC10,0` of a ReSpeaker, the same after it is plugged again): `hw:CARD,DEV` fails
+  unless the hardware takes the format as it is (the answer is 24 kHz S16LE mono), `plughw` converts it.
+- Empty is the default ALSA device. `audio_capture` and `audio_play` of ROS1 use ALSA (`alsasrc`), so on a computer
+  with PulseAudio only, e.g. WSL (WSLg), install `libasound2-plugins` and point the default device at it
+  (`printf 'pcm.!default pulse\nctl.!default pulse\n' > ~/.asoundrc`), or give `capture_device:=pulse play_device:=pulse`.
+
+| Topic | Type | |
+|---|---|---|
+| `~input_audio` (subscribed, `audio_capture_topic` in the launch files) | `audio_common_msgs/AudioData` | the microphone, wave S16LE of `input_sample_rate` (16000) and `input_channels` (1); resampled to the 24 kHz mono of the API |
+| `~input_text` (subscribed) | `std_msgs/String` | a turn of text, answered as a spoken turn |
+| `~output_audio` (`audio_play_topic` in the launch files) | `audio_common_msgs/AudioData` | the answer, 24 kHz S16LE mono (`~output_audio_info`), published at the pace of real time |
+| `~output_audio_info` (latched) | `audio_common_msgs/AudioInfo` | the format of `~output_audio` |
+| `~input_transcript`, `~input_transcript_delta` | `std_msgs/String` | the transcription of the user, final and streaming |
+| `~output_text`, `~output_text_delta` | `std_msgs/String` | the transcript (or text) of the answer, final and streaming |
+| `~speaking` (latched) | `std_msgs/Bool` | true while the answer is played, e.g. for the self cancellation of other speech recognizers |
+| `~interrupt` | `std_msgs/Empty` | the answer was interrupted by the user (barge-in) |
+| `~cancel` (subscribed) | `std_msgs/Empty` | stop the current answer as a barge-in does (e.g. when another recognizer hears the user) |
+| `speech_recognition_topic` (subscribed, if given) | `speech_recognition_msgs/SpeechRecognitionCandidates` | the text of a speech recognizer, as a text turn (see below) |
+| `speech_recognition_topic` + `/interim` (subscribed, if given) | `std_msgs/String` | its interim results: the first one while the answer is played stops it (`barge_in`), once per answer |
+
+| Parameter | Default | |
+|---|---|---|
+| `key` | `$OPENAI_API_KEY` | |
+| `model` | `gpt-realtime-2.1` | e.g. `gpt-realtime-2.1-mini` for less cost |
+| `url` | `wss://api.openai.com/v1/realtime` | |
+| `voice` | `marin` | can't change after the first answer of a session |
+| `instructions` | | the system instructions (they replace the default one of `language`, so say the language there too) |
+| `language` | | ISO-639-1 language of the user (e.g. `ja`) for the transcription, or empty to detect it; with no `instructions`, the model is also asked to answer in it |
+| `output_modality` | `audio` | `audio` (speech and its transcript) or `text` (text only) |
+| `transcription_model` | `gpt-4o-mini-transcribe` | the transcription of the user (`~input_transcript`), or empty for none |
+| `turn_detection` | `server_vad` | `server_vad` or `semantic_vad` |
+| `input_sample_rate`, `input_channels` | `16000`, `1` | the format of `~input_audio` (S16LE) |
+| `playback_lead` | `0.2` | seconds of the answer published ahead of its playback |
+| `silence_warning` | `10.0` | warn when the input audio is silent (e.g. no microphone, or the monitor of a speaker) or does not come (e.g. audio_capture died, its device stalled) this long, seconds; 0.0 not to |
+| `vad_threshold` | `0.5` | how loud a turn must be for the server VAD (0..1); 0.7-0.8 not to take the echo of the answer or the people around for a turn |
+| `noise_reduction` | `far_field` | noise reduction of the input audio: `far_field` (a robot, a laptop), `near_field` (a headset), or empty |
+| `ignore_blank` | `false` | answer and barge in only on a turn whose transcript is not blank, not on noise or the echo of the answer (it waits for the transcript: about 0.3-1 s later) |
+| `barge_in` | `true` | the user speaking during the answer stops it; `false`: the microphone is sent as silence while the answer is played (and 0.5 s after it), so the echo is never heard, but nor the user during the answer (with `speech_recognition_topic`, its interim results do not stop it) |
+| `speech_recognition_topic` | | the text of a speech recognizer (e.g. `/speech_to_text` of ros_speech_recognition, or of the speech recognition of aibo-sdk) as text turns, instead of the audio input (`use_audio_input:=false` of the launch files) |
+| `expect_audio_input` | `true` | `false` when the user is heard by `speech_recognition_topic`: `~input_audio` is not watched then |
+| `log_level` | `info` | `debug` logs the transcript of the user and the answer (`realtime: input_transcript: ...`, `realtime: output_text: ...`) by `rospy.logdebug` / `get_logger().debug` |
+
+The answer comes from the API faster than real time, while `audio_play` plays what it is given and can't drop what
+it has queued. So `~output_audio` is published at the pace of real time, only `playback_lead` seconds ahead of the
+playback; on a barge-in the rest of the answer is dropped (the playback stops within `playback_lead`) and the
+conversation is truncated to what was played (`conversation.item.truncate`), so that the model knows where it was
+interrupted. Measured with a spoken Japanese question (both ROS1 and ROS2, `gpt-realtime-2.1`): the first audio of
+the answer about 1.0–1.1 s after the end of the question (including the 0.5 s of silence of the server VAD), and the
+playback stopped about 0.25 s after the start of a barge-in.
+
+The node warns when nobody subscribes to `~output_audio` or (with the audio input) nobody publishes `~input_audio`
+(e.g. `audio_play` or `audio_capture` not running, or on another topic), and when the input audio is silent or does
+not come (`silence_warning`). When the WebSocket is closed by the API (e.g. its 60 minutes limit of a session), the
+node connects again, to a new session without the conversation so far.
+
+The DEBUG logs can also be turned on while the node runs: `rosservice call /realtime/set_logger_level rosout debug`
+(ROS1, or `rqt_logger_level`), `ros2 service call /realtime/set_logger_levels ...` or launch with
+`log_level:=debug` (ROS2).
+
+The test (`test/test_realtime.test` of ROS1, `test/test_realtime_launch_test.py` of ROS2) runs the node against a mock
+of the API (`test/mock_realtime_server.py`), without network or key.
+
+#### With ros_speech_recognition (pattern B)
+
+The user can also be heard by [ros_speech_recognition](https://github.com/jsk-ros-pkg/jsk_3rdparty/tree/master/ros_speech_recognition)
+(e.g. Google Cloud Speech-to-Text streaming), while the Realtime API only answers: `realtime_node.py` takes the
+recognized text as a text turn (`speech_recognition_topic`, `use_audio_input:=false` of `realtime.launch`), its own
+audio input unused, and the answer is spoken as above.
+
+```
+microphone -> ros_speech_recognition -> /speech_to_text (SpeechRecognitionCandidates)
+  -> realtime_node.py (Realtime API) -> /audio_play/audio -> audio_play -> speaker
+ros_speech_recognition -> /speech_to_text/interim (while the answer is played) -> realtime_node.py (the answer stops)
+```
+
+```
+# ROS1
+export OPENAI_API_KEY="xxxxxxxxx"
+roslaunch openai_ros speech_realtime.launch google_cloud_credentials_json:=/path/to/credentials.json
+# ROS2
+ros2 launch openai_ros speech_realtime.launch.xml google_cloud_credentials_json:=/path/to/credentials.json
+```
+
+ros_speech_recognition is not a dependency of openai_ros (install it, or build jsk_3rdparty, to use these launch
+files). Their arguments: `engine` (`GoogleCloudStream`), `recognition_language` (`ja-JP`, of ros_speech_recognition),
+`google_cloud_credentials_json`, `launch_audio_capture`, `audio_topic`, `capture_device`, `barge_in` (`true`),
+`self_cancellation` (`false`), and `key`, `model`, `url`, `voice`, `instructions`, `language` (`ja`, of the
+Realtime API), `launch_audio_play`, `play_device`, `log_level` as `realtime.launch`.
+
+`barge_in`: the first interim text (`/speech_to_text/interim`, `~voice_interim_topic` of ros_speech_recognition,
+`GoogleCloudStream` only) while the answer is played stops it, once per answer.
+
+- Latency: `GoogleCloudStream` gives the result when the words have not changed for `~google_cloud_endpoint_stable_s`
+  (1.0 s by default, a parameter of ros_speech_recognition) after the user stops, and then the first audio of the
+  answer comes about 0.5–0.8 s after the text turn; so a little slower than the server VAD of the Realtime API alone,
+  for a recognizer of your choice (and its texts) instead.
+- `GoogleCloudStream` needs [jsk_3rdparty#606](https://github.com/jsk-ros-pkg/jsk_3rdparty/pull/606): without it, a
+  result also repeats the phrases recognized earlier in the stream, and the model is asked them again.
+- Self cancellation vs. barge-in: the recognizer hears the speaker too, and would take the answer for the user.
+  `self_cancellation:=true` stops the recognition while the answer is played (`~tts_topic_names` of
+  `/audio_play/audio`, which needs [jsk_3rdparty#586](https://github.com/jsk-ros-pkg/jsk_3rdparty/pull/586), and
+  is set by the ROS1 launch file only), but then the user can't stop the answer by speaking (no barge-in). The default,
+  `barge_in:=true self_cancellation:=false`, needs audio without the answer in it: an echo-cancelled `audio_topic`,
+  e.g. `/aec/output` of an acoustic echo canceller, a microphone array with AEC (e.g. ReSpeaker), or a source of
+  PulseAudio's `module-echo-cancel` (`pactl load-module module-echo-cancel` and capture from it), or a headset.
+
+The test (`test/test_speech_realtime.test` of ROS1, `test/test_speech_realtime_launch_test.py` of ROS2) runs
+`realtime_node.py` with `speech_recognition_topic` against the mock, publishing the results of a recognizer as
+ros_speech_recognition does.
