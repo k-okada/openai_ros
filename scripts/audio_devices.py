@@ -113,7 +113,7 @@ def pulse_default(kind):
 
 
 def pulse(kind):
-    """[{name, description, card, device}] of the PulseAudio (or PipeWire) sources or sinks, without the monitors
+    """[{index, name, description, card, device}] of the PulseAudio (or PipeWire) sources or sinks, without the monitors
     of the sinks (not microphones); card and device of ALSA, None for a virtual one (e.g. module-echo-cancel,
     module-remap-source, pw-loopback); None without a server"""
     if not shutil.which('pactl'):
@@ -133,10 +133,44 @@ def pulse(kind):
         prop = lambda key: (re.search(r'^\s*{} = "(.*)"$'.format(re.escape(key)), block, re.M) or [None, None])[1]
         description = re.search(r'^\s*Description: (.*)$', block, re.M)
         card, device = prop('alsa.card'), prop('alsa.device')
-        entries.append({'name': name.group(1), 'description': description.group(1) if description else '',
+        index = re.match(r'\S+ #(\d+)', block)
+        entries.append({'index': index.group(1) if index else None,
+                        'name': name.group(1), 'description': description.group(1) if description else '',
                         'card': int(card) if card and card.isdigit() and prop('device.api') == 'alsa' else None,
                         'device': int(device) if device and device.isdigit() else 0})
     return entries
+
+
+def only_zeros(index, seconds=1.0):
+    "a PulseAudio source (by its index) gives only zeros, e.g. a virtual one whose master is gone; None if unknown"
+    if not shutil.which('parecord'):
+        return None
+    try:
+        out = subprocess.run(['timeout', str(seconds), 'parecord', '-d', index, '--raw', '--format=s16le',
+                              '--channels=1', '--rate=16000', '--latency-msec=20'],
+                             capture_output=True, timeout=seconds + 3)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if len(out.stdout) < 320:
+        return None  # nothing came in time: can't tell
+    return not any(out.stdout)
+
+
+def pulse_warnings(kind, entries):
+    "warnings about the PulseAudio sources or sinks: the same name twice, a virtual source of only zeros"
+    warnings = []
+    names = [e['name'] for e in entries]
+    for name in sorted(set(n for n in names if names.count(n) > 1)):
+        warnings.append('{} PulseAudio {} are named {} (e.g. module-echo-cancel loaded twice): which one a client '
+                        'gets is not known; pactl unload-module the module, and load it once'.format(
+                            names.count(name), kind, name))
+    if kind == 'sources':
+        for e in entries:
+            if e['card'] is None and e['index'] and only_zeros(e['index']):
+                warnings.append('the virtual source {} (#{}) gives only zeros: its master may be gone (e.g. the '
+                                'device was plugged again and renamed); load its module again'.format(
+                                    e['name'], e['index']))
+    return warnings
 
 
 def alsa_default_goes_to_pulse():
@@ -246,6 +280,9 @@ def main():
         warning = check(device, playback, pcms, has_pulse, defaults['sources'])
         if warning:
             print('WARNING: {}:="{}": {}'.format(name, device, warning), file=sys.stderr, flush=True)
+    for kind in ('sources', 'sinks'):
+        for warning in pulse_warnings(kind, pulses[kind] or []):
+            print('WARNING: {}'.format(warning), file=sys.stderr, flush=True)
 
 
 if __name__ == '__main__':

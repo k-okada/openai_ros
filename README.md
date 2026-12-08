@@ -372,6 +372,9 @@ audio devices (* the default, <- the one given):
 WARNING: play_device:="plughw:3,0": plughw:3,0 is used by pipewire (pid 2456), and cannot be opened; go through it instead: play_device:="" (or pulse) with its default sink set to this card (pactl set-default-sink ..., see the list above)
 ```
 
+- They also warn when two PulseAudio sources or sinks have the same name (e.g. `module-echo-cancel` loaded twice: a
+  client may get either), and when a virtual source gives only zeros (e.g. its master was gone when the device was
+  plugged again): unload the module and load it once again.
 - Give `capture_device` / `play_device` as `plughw:CARD,DEV` of the list (`arecord -l`, `aplay -l`), CARD by its number or its
   id (`plughw:ArrayUAC10,0` of a ReSpeaker, the same after it is plugged again): `hw:CARD,DEV` fails
   unless the hardware takes the format as it is (the answer is 24 kHz S16LE mono), `plughw` converts it.
