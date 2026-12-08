@@ -113,18 +113,43 @@ def pulse_default(kind):
 
 
 def pulse(kind):
-    "the names of the PulseAudio sources or sinks, or None without a server"
+    """[{name, description, card, device}] of the PulseAudio (or PipeWire) sources or sinks, without the monitors
+    of the sinks (not microphones); card and device of ALSA, None for a virtual one (e.g. module-echo-cancel,
+    module-remap-source, pw-loopback); None without a server"""
     if not shutil.which('pactl'):
         return None
     try:
-        out = subprocess.run(['pactl', 'list', 'short', kind], capture_output=True, text=True, timeout=3)
+        out = subprocess.run(['pactl', 'list', kind], capture_output=True, text=True, timeout=3,
+                             env=dict(os.environ, LC_ALL='C'))
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
         return None
-    names = [line.split('\t')[1] for line in out.stdout.splitlines() if '\t' in line]
-    # the monitors of the sinks are not microphones
-    return [n for n in names if not n.endswith('.monitor')]
+    entries = []
+    for block in re.split(r'\n(?=\S)', out.stdout):
+        name = re.search(r'^\s*Name: (.*)$', block, re.M)
+        if not name or name.group(1).endswith('.monitor'):
+            continue
+        prop = lambda key: (re.search(r'^\s*{} = "(.*)"$'.format(re.escape(key)), block, re.M) or [None, None])[1]
+        description = re.search(r'^\s*Description: (.*)$', block, re.M)
+        card, device = prop('alsa.card'), prop('alsa.device')
+        entries.append({'name': name.group(1), 'description': description.group(1) if description else '',
+                        'card': int(card) if card and card.isdigit() and prop('device.api') == 'alsa' else None,
+                        'device': int(device) if device and device.isdigit() else 0})
+    return entries
+
+
+def alsa_default_goes_to_pulse():
+    "the default ALSA device is that of PipeWire or PulseAudio (pipewire-alsa, or ~/.asoundrc)"
+    for path in ('/usr/share/alsa/alsa.conf.d/99-pipewire-default.conf', '/etc/alsa/conf.d/99-pipewire-default.conf',
+                 '/etc/alsa/conf.d/99-pulseaudio-default.conf', '/usr/share/alsa/alsa.conf.d/99-pulseaudio-default.conf'):
+        if os.path.exists(path):
+            return True
+    try:
+        with open(os.path.expanduser('~/.asoundrc')) as f:
+            return bool(re.search(r'pulse|pipewire', f.read()))
+    except OSError:
+        return False
 
 
 def check(device, playback, pcms, has_pulse, default_source=None):
@@ -166,37 +191,59 @@ def check(device, playback, pcms, has_pulse, default_source=None):
     return None
 
 
+def table(rows, given):
+    "the lines of [(marked default, name, text, given)] aligned, the default with *, the given one with <-"
+    width = max((len(name) for _, name, _, _ in rows), default=0)
+    return ['    {} {:<{}}  {}{}'.format('*' if default else ' ', name, width, text, '  <- ' + given if mark else '')
+            for default, name, text, mark in rows] or ['      none']
+
+
 def main():
     options = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
     capture = options.get('capture', '')
     play = options.get('play', '')
     pcms = alsa_pcms()
-    sources, sinks = pulse('sources'), pulse('sinks')
-    has_pulse = sources is not None
-    default_source = pulse_default('sources') if has_pulse else None
-    default_sink = pulse_default('sinks') if has_pulse else None
     ids = card_ids()
-    lines = ['audio devices (capture_device:= of audio_capture, play_device:= of audio_play):']
-    for title, playback in (('capture', False), ('playback', True)):
-        devs = [p for p in pcms if (p[3] if playback else p[4])]
-        lines.append('  ALSA {}: {}'.format(title, ', '.join(
-            'plughw:{},{} ({}: {}{})'.format(c, d, ids.get(c, c), n,
-                                             ', nothing plugged' if unplugged(c, d, n, playback) else '')
-            for c, d, n, _, _ in devs) or 'none'))
-    if has_pulse:
-        lines.append('  PulseAudio: sources {}, sinks {} (capture_device:=pulse / play_device:=pulse, or empty with a '
-                     '~/.asoundrc of "pcm.!default pulse")'.format(', '.join(sources) or 'none',
-                                                                  ', '.join(sinks or []) or 'none'))
-        lines.append('  PulseAudio default: source {}, sink {}'.format(default_source, default_sink))
-        if os.path.exists('/mnt/wslg/PulseServer'):
-            lines.append('  WSL: use the PulseAudio of WSLg (RDPSource / RDPSink)')
-    lines.append('  use plughw:CARD,DEV rather than hw:CARD,DEV, which converts the rate and the format; CARD may be '
-                 'the id (e.g. plughw:{},0), which stays the same when the cards are numbered otherwise'.format(
+    via_pulse = alsa_default_goes_to_pulse()
+    pulses = {kind: pulse(kind) for kind in ('sources', 'sinks')}
+    has_pulse = pulses['sources'] is not None
+    defaults = {kind: pulse_default(kind) if has_pulse else None for kind in ('sources', 'sinks')}
+    lines = ['audio devices (* the default, <- the one given):']
+    for title, playback, given, kind in (('capture', False, capture, 'sources'), ('playback', True, play, 'sinks')):
+        name = 'play_device' if playback else 'capture_device'
+        default = next((e for e in pulses[kind] or [] if e['name'] == defaults[kind]), None)
+        # the default ALSA device: that of the default of PipeWire / PulseAudio, or the first card
+        if via_pulse and has_pulse:
+            alsa_default = (default['card'], default['device']) if default and default['card'] is not None else None
+        else:
+            alsa_default = (int(os.environ.get('ALSA_CARD', '0')) if os.environ.get('ALSA_CARD', '0').isdigit()
+                            else card_index(os.environ['ALSA_CARD']), 0)
+        m = re.match(r'(?:plug)?hw:(?:CARD=)?([^,]+)(?:,(?:DEV=)?(\d+))?$', given)
+        given_alsa = (card_index(m.group(1)), int(m.group(2) or 0)) if m else None
+        rows = []
+        for c, d, n, _, _ in [p for p in pcms if (p[3] if playback else p[4])]:
+            text = '{}: {}{}'.format(ids.get(c, c), n, ', nothing plugged' if unplugged(c, d, n, playback) else '')
+            rows.append(((c, d) == alsa_default, 'plughw:{},{}'.format(c, d), text,
+                         (c, d) == given_alsa or (not given and not via_pulse and (c, d) == alsa_default)))
+        lines.append('  ALSA {} ({}:=plughw:CARD,DEV{}):'.format(
+            title, name, ', or empty for the default' + (' through PipeWire/PulseAudio' if via_pulse else '')))
+        lines += table(rows, name)
+        if has_pulse:
+            rows = [(e['name'] == defaults[kind], e['name'], e['description'] + (
+                ' (plughw:{},{})'.format(e['card'], e['device']) if e['card'] is not None
+                else ' (virtual)'), e['name'] == defaults[kind] and (
+                    given == 'pulse' or (not given and via_pulse))) for e in pulses[kind]]
+            lines.append('  PulseAudio {} ({}:=pulse{}, pactl set-default-{} NAME):'.format(
+                kind, name, ' or empty' if via_pulse else '', kind[:-1]))
+            lines += table(rows, name)
+    if os.path.exists('/mnt/wslg/PulseServer'):
+        lines.append('  WSL: use the PulseAudio of WSLg (RDPSource / RDPSink)')
+    lines.append('  plughw:CARD,DEV converts the rate and the format (hw:CARD,DEV does not); CARD may be the id (e.g. '
+                 'plughw:{},0), which stays the same when the cards are numbered otherwise'.format(
                      ids.get(max(ids), 'Generic') if ids else 'Generic'))
-    lines.append('  given: capture_device:="{}" play_device:="{}"'.format(capture, play))
     print('\n'.join(lines), flush=True)
     for device, playback, name in ((capture, False, 'capture_device'), (play, True, 'play_device')):
-        warning = check(device, playback, pcms, has_pulse, default_source)
+        warning = check(device, playback, pcms, has_pulse, defaults['sources'])
         if warning:
             print('WARNING: {}:="{}": {}'.format(name, device, warning), file=sys.stderr, flush=True)
 

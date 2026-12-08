@@ -352,16 +352,24 @@ node, on `audio_capture_topic` (`/audio_capture/audio`) and `audio_play_topic` (
 `launch_audio_capture:=false audio_capture_topic:=/your/audio` to use another source of audio (or
 `launch_audio_play:=false audio_play_topic:=...` another player).
 
-At the start they print the audio devices of the computer (`list_audio_devices:=false` not to), e.g.
+At the start they print the audio devices of the computer (`list_audio_devices:=false` not to), the default with `*`
+and the one given with `<-`, also the virtual ones of PipeWire / PulseAudio (e.g. of `module-echo-cancel`), e.g.
 
 ```
-audio devices (capture_device:= of audio_capture, play_device:= of audio_play):
-  ALSA capture: plughw:1,0 (Generic: ALC1220 Analog, nothing plugged), plughw:3,0 (ArrayUAC10: USB Audio)
-  ALSA playback: plughw:0,3 (NVidia: HDMI 0), plughw:1,0 (Generic: ALC1220 Analog), plughw:3,0 (ArrayUAC10: USB Audio)
-  PulseAudio: sources alsa_input.pci-0000_09_00.6.analog-stereo, sinks ... (capture_device:=pulse / play_device:=pulse, ...)
-  use plughw:CARD,DEV rather than hw:CARD,DEV, which converts the rate and the format; CARD may be the id (e.g. plughw:ArrayUAC10,0), which stays the same when the cards are numbered otherwise
-  given: capture_device:="" play_device:="hw:0,3"
-WARNING: play_device:="hw:0,3": hw:0,3 opens the hardware as it is: it fails unless it supports the format exactly (24 kHz S16LE mono of the answer); plughw:0,3 converts the rate and the format
+audio devices (* the default, <- the one given):
+  ALSA capture (capture_device:=plughw:CARD,DEV, or empty for the default through PipeWire/PulseAudio):
+      plughw:1,0  Generic: ALC1220 Analog, nothing plugged
+      plughw:3,0  ArrayUAC10: USB Audio
+  PulseAudio sources (capture_device:=pulse or empty, pactl set-default-source NAME):
+      alsa_input.usb-SEEED_ReSpeaker_4_Mic_Array__UAC1.0_-00.analog-surround-21  ReSpeaker 4 Mic Array (UAC1.0) Analog Surround 2.1 (plughw:3,0)
+    * ec_source                                                                  Echo-Cancel Source (virtual)  <- capture_device
+  ALSA playback (play_device:=plughw:CARD,DEV, or empty for the default through PipeWire/PulseAudio):
+      plughw:0,3  NVidia: HDMI 0
+      plughw:3,0  ArrayUAC10: USB Audio  <- play_device
+  PulseAudio sinks (play_device:=pulse or empty, pactl set-default-sink NAME):
+    * alsa_output.usb-SEEED_ReSpeaker_4_Mic_Array__UAC1.0_-00.analog-stereo  ReSpeaker 4 Mic Array (UAC1.0) Analog Stereo (plughw:3,0)
+  plughw:CARD,DEV converts the rate and the format (hw:CARD,DEV does not); CARD may be the id (e.g. plughw:ArrayUAC10,0), which stays the same when the cards are numbered otherwise
+WARNING: play_device:="plughw:3,0": plughw:3,0 is used by pipewire (pid 2456), and cannot be opened; go through it instead: play_device:="" (or pulse) with its default sink set to this card (pactl set-default-sink ..., see the list above)
 ```
 
 - Give `capture_device` / `play_device` as `plughw:CARD,DEV` of the list (`arecord -l`, `aplay -l`), CARD by its number or its
