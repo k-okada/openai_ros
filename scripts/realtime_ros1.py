@@ -59,7 +59,7 @@ def main():
         silence_warning=p('silence_warning', 10.0) if expect_audio_input else 0.0,
         vad_threshold=p('vad_threshold', 0.5),
         noise_reduction=p('noise_reduction', 'far_field'), ignore_blank=p('ignore_blank', False),
-        barge_in=barge_in,
+        barge_in=barge_in, echo_tail=p('echo_tail', 0.5),
         on_input_transcript_delta=lambda s: pubs['input_transcript_delta'].publish(String(data=s)),
         on_input_transcript=lambda s: pubs['input_transcript'].publish(String(data=s)),
         on_output_text_delta=lambda s: pubs['output_text_delta'].publish(String(data=s)),

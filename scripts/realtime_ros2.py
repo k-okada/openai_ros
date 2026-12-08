@@ -50,7 +50,7 @@ class RealtimeNode(Node):
             input_channels=p('input_channels', 1), playback_lead=p('playback_lead', 0.2),
             silence_warning=silence_warning if expect_audio_input else 0.0, vad_threshold=p('vad_threshold', 0.5),
             noise_reduction=p('noise_reduction', 'far_field'), ignore_blank=p('ignore_blank', False),
-            barge_in=barge_in,
+            barge_in=barge_in, echo_tail=p('echo_tail', 0.5),
             on_input_transcript_delta=lambda s: self.pubs['input_transcript_delta'].publish(String(data=s)),
             on_input_transcript=lambda s: self.pubs['input_transcript'].publish(String(data=s)),
             on_output_text_delta=lambda s: self.pubs['output_text_delta'].publish(String(data=s)),

@@ -410,7 +410,8 @@ WARNING: play_device:="plughw:3,0": plughw:3,0 is used by pipewire (pid 2456), a
 | `vad_threshold` | `0.5` | how loud a turn must be for the server VAD (0..1); 0.7-0.8 not to take the echo of the answer or the people around for a turn |
 | `noise_reduction` | `far_field` | noise reduction of the input audio: `far_field` (a robot, a laptop), `near_field` (a headset), or empty |
 | `ignore_blank` | `false` | answer and barge in only on a turn whose transcript is not blank, not on noise or the echo of the answer (it waits for the transcript: about 0.3-1 s later) |
-| `barge_in` | `true` | the user speaking during the answer stops it; `false`: the microphone is sent as silence while the answer is played (and 0.5 s after it), so the echo is never heard, but nor the user during the answer (with `speech_recognition_topic`, its interim results do not stop it) |
+| `barge_in` | `true` | the user speaking during the answer stops it; `false`: the microphone is sent as silence while the answer is played (and `echo_tail` after it), so the echo is never heard, but nor the user during the answer (with `speech_recognition_topic`, its interim results do not stop it) |
+| `echo_tail` | `0.5` | seconds after the answer during which `barge_in` false still silences the microphone (the echo of the room, and what `audio_play` has not played yet) |
 | `speech_recognition_topic` | | the text of a speech recognizer (e.g. `/speech_to_text` of ros_speech_recognition, or of the speech recognition of aibo-sdk) as text turns, instead of the audio input (`use_audio_input:=false` of the launch files) |
 | `expect_audio_input` | `true` | `false` when the user is heard by `speech_recognition_topic`: `~input_audio` is not watched then |
 | `log_level` | `info` | `debug` logs the transcript of the user and the answer (`realtime: input_transcript: ...`, `realtime: output_text: ...`) by `rospy.logdebug` / `get_logger().debug` |

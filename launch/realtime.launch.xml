@@ -17,6 +17,7 @@
   <arg name="noise_reduction" default="far_field" description="noise reduction of the input audio: far_field (a microphone of a robot or a laptop), near_field (a headset), or empty" />
   <arg name="ignore_blank" default="false" description="true: answer and barge in only on a turn whose transcript is not blank (not on noise or the echo of the answer), at the cost of waiting for the transcript" />
   <arg name="barge_in" default="true" description="the user speaking during the answer stops it; false: with the audio input, the microphone is sent as silence while the answer is played (the echo of the answer is never heard, nor the user during it), with use_audio_input false, the interim results of speech_to_text_topic (its /interim) do not stop it" />
+  <arg name="echo_tail" default="0.5" description="seconds after the answer during which barge_in false still silences the microphone (the echo of the room)" />
 
   <arg name="launch_audio_capture" default="true" />
   <arg name="launch_audio_play" default="true" />
@@ -70,6 +71,7 @@
     <param name="noise_reduction" value="$(var noise_reduction)" />
     <param name="ignore_blank" value="$(var ignore_blank)" />
     <param name="barge_in" value="$(var barge_in)" />
+    <param name="echo_tail" value="$(var echo_tail)" />
     <param name="input_sample_rate" value="$(var sample_rate)" />
     <param name="input_channels" value="$(var channels)" />
     <remap from="~/output_audio" to="$(var audio_play_topic)" />

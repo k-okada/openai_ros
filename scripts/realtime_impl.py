@@ -35,9 +35,6 @@ DEFAULT_URL = 'wss://api.openai.com/v1/realtime'
 # the peak (of 32767) under which the input audio is taken as silent: the noise of a microphone with nothing
 # connected to it (e.g. 12), far under that of a quiet room
 SILENCE_PEAK = 64
-# seconds after the answer is played during which barge_in false still silences the microphone (the echo of
-# the room, and what audio_play has not played yet)
-ECHO_TAIL = 0.5
 
 
 # the names of the ISO-639-1 languages for the instructions of language (others are given by their code)
@@ -96,7 +93,7 @@ class RealtimeClient(object):
                  output_modalities=('audio',), transcription_model='gpt-4o-mini-transcribe', language='',
                  turn_detection='server_vad', input_rate=16000, input_channels=1, playback_lead=0.2,
                  silence_warning=10.0, vad_threshold=0.5, noise_reduction='far_field', ignore_blank=False,
-                 barge_in=True, **callbacks):
+                 barge_in=True, echo_tail=0.5, **callbacks):
         self.logger = logger
         self.key = key
         self.model = model
@@ -117,9 +114,11 @@ class RealtimeClient(object):
         self.ignore_blank = ignore_blank and bool(transcription_model) and turn_detection == 'server_vad'
         if ignore_blank and not self.ignore_blank:
             logger.warning('realtime: ignore_blank needs transcription_model and turn_detection server_vad: ignored')
-        # barge_in false: the microphone is sent as silence while the answer is played (and ECHO_TAIL after it),
-        # so the echo of the answer is never heard, nor the user who speaks during it
+        # barge_in false: the microphone is sent as silence while the answer is played and echo_tail seconds after
+        # it (the echo of the room, and what audio_play has not played yet), so the echo of the answer is never
+        # heard, nor the user who speaks during it
         self.barge_in = barge_in
+        self.echo_tail = echo_tail
         self.spoke_at = None  # time.monotonic() when the last answer was played to its end
         self.muted = False  # the microphone is sent as silence now (barge_in false)
         self.callbacks = callbacks
@@ -279,7 +278,7 @@ class RealtimeClient(object):
         pcm = self.resampler(bytes(data))
         self._check_silence(pcm)
         if not self.barge_in and pcm:
-            muted = self.speaking or (self.spoke_at is not None and time.monotonic() - self.spoke_at < ECHO_TAIL)
+            muted = self.speaking or (self.spoke_at is not None and time.monotonic() - self.spoke_at < self.echo_tail)
             if muted != self.muted:
                 self.muted = muted
                 self.logger.debug('realtime: the microphone {} (barge_in false)'.format(
