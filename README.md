@@ -460,8 +460,12 @@ ros2 launch openai_ros realtime_speech_respeaker.launch.xml log_level:=debug
 
 Its arguments: `key`, `model`, `voice`, `instructions`, `language` (`ja`), `play_device` (empty: the default of
 PipeWire / PulseAudio, the ReSpeaker as above), `barge_in`, `echo_tail`, `vad_threshold`, `ignore_blank`,
-`log_level` as `realtime.launch`. The parameters of the echo cancellation of the ReSpeaker (`ECHOONOFF`,
-`AECFREEZEONOFF`, `GAMMA_E`, ...) are those of `respeaker_node.py` (dynamic_reconfigure, `/respeaker/respeaker_node`).
+`log_level` as `realtime.launch`, and of the echo cancellation of the ReSpeaker, written to it at start
+([jsk_3rdparty#607](https://github.com/jsk-ros-pkg/jsk_3rdparty/pull/607)): `agc` (`AGCONOFF`, `true`; `false` not to
+amplify the residual echo), `echo_suppression` (`ECHOONOFF`, `true`), `gamma_e`, `gamma_etail` (`GAMMA_E`,
+`GAMMA_ETAIL`, `1.0`, 0.0..3.0, the over-subtraction of the echo), `gamma_enl` (`GAMMA_ENL`, `1.0`, of the non-linear
+echo). The others (`AECFREEZEONOFF`, ...) are parameters of `respeaker_node.py` (dynamic_reconfigure,
+`/respeaker/respeaker_node`).
 
 #### With ros_speech_recognition (pattern B)
 

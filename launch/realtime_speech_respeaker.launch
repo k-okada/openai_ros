@@ -17,9 +17,21 @@
   <arg name="vad_threshold" default="0.5" doc="how loud a turn must be for the server VAD (0..1)" />
   <arg name="ignore_blank" default="false" doc="answer and barge in only on a turn whose transcript is not blank" />
   <arg name="log_level" default="info" doc="debug for the transcripts of the user and the answers in the log" />
+  <!-- the echo cancellation of the ReSpeaker (written to it at start, jsk_3rdparty#607) -->
+  <arg name="agc" default="true" doc="automatic gain control of the ReSpeaker (AGCONOFF); false not to amplify the residual echo" />
+  <arg name="echo_suppression" default="true" doc="echo suppression of the ReSpeaker (ECHOONOFF)" />
+  <arg name="gamma_e" default="1.0" doc="over-subtraction of the echo, its direct and early components (GAMMA_E, 0.0..3.0), e.g. 2.0 for more" />
+  <arg name="gamma_etail" default="1.0" doc="over-subtraction of the tail of the echo (GAMMA_ETAIL, 0.0..3.0)" />
+  <arg name="gamma_enl" default="1.0" doc="over-subtraction of the non-linear echo (GAMMA_ENL, 0.0..5.0)" />
 
   <node name="respeaker_node" ns="respeaker" pkg="respeaker_ros" type="respeaker_node.py"
-        respawn="true" respawn_delay="10" output="screen" />
+        respawn="true" respawn_delay="10" output="screen">
+    <param name="AGCONOFF" value="$(arg agc)" />
+    <param name="ECHOONOFF" value="$(arg echo_suppression)" />
+    <param name="GAMMA_E" value="$(arg gamma_e)" />
+    <param name="GAMMA_ETAIL" value="$(arg gamma_etail)" />
+    <param name="GAMMA_ENL" value="$(arg gamma_enl)" />
+  </node>
 
   <include file="$(find openai_ros)/launch/realtime.launch">
     <!-- the echo-cancelled audio of the ReSpeaker instead of audio_capture -->
