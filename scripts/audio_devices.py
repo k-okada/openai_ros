@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """List the audio devices of this computer for audio_capture (device) and
-audio_play (play_device) of realtime.launch / speech_realtime.launch, and warn
+audio_play (play_device) of realtime.launch(.xml), and warn
 when the given ones are not found: ALSA cards (/proc/asound/pcm) and, if
 there is one, the PulseAudio (or PipeWire) server, e.g. of WSL.
 usage: audio_devices.py --capture=DEVICE --play=DEVICE (either may be empty; ROS arguments are ignored)"""

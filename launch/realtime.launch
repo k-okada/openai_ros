@@ -1,7 +1,9 @@
 <launch>
-  <!-- A spoken conversation by the OpenAI Realtime API (realtime_node.py):
-       the microphone (audio_capture) to the model, and its answer to the
-       speaker (audio_play), streamed both ways; see README.md. -->
+  <!-- A spoken conversation by the OpenAI Realtime API (realtime_node.py): the
+       microphone (audio_capture, a ReSpeaker by respeaker_ros, or another source) to the model,
+       or a speech recognizer (ros_speech_recognition, or another one) hearing it and its text
+       to the model, and the answer to the speaker (audio_play); see README.md. -->
+  <!-- the Realtime API -->
   <arg name="key" default="$(optenv OPENAI_API_KEY)" />
   <arg name="model" default="gpt-realtime-2.1" />
   <arg name="url" default="wss://api.openai.com/v1/realtime" />
@@ -16,26 +18,44 @@
   <arg name="vad_threshold" default="0.5" doc="how loud a turn must be for the server VAD (0..1), e.g. 0.7-0.8 not to take the echo of the answer or the people around for a turn" />
   <arg name="noise_reduction" default="far_field" doc="noise reduction of the input audio: far_field (a microphone of a robot or a laptop), near_field (a headset), or empty" />
   <arg name="ignore_blank" default="false" doc="true: answer and barge in only on a turn whose transcript is not blank (not on noise or the echo of the answer), at the cost of waiting for the transcript" />
-  <arg name="barge_in" default="true" doc="the user speaking during the answer stops it; false: with the audio input, the microphone is sent as silence while the answer is played (the echo of the answer is never heard, nor the user during it), with use_audio_input false, the interim results of speech_to_text_topic (its /interim) do not stop it" />
+  <arg name="barge_in" default="true" doc="the user speaking during the answer stops it; false: with the audio input, the microphone is sent as silence while the answer is played (the echo of the answer is never heard, nor the user during it), with a speech recognizer, its interim results do not stop it" />
   <arg name="echo_tail" default="0.5" doc="seconds after the answer during which barge_in false still silences the microphone (the echo of the room)" />
-
-  <arg name="launch_audio_capture" default="true" />
-  <arg name="launch_audio_play" default="true" />
-  <arg name="use_audio_input" default="true" doc="false: the user is heard by a speech recognizer (speech_recognition_msgs/SpeechRecognitionCandidates of speech_to_text_topic, e.g. ros_speech_recognition), whose text is a text turn, instead of the audio of audio_capture_topic; set launch_audio_capture false too if nothing else needs the audio" />
-  <arg name="audio_capture_topic" default="/audio_capture/audio" doc="the audio of the microphone (audio_common_msgs/AudioData, wave S16LE), published by audio_capture, or by another source given here" />
-  <arg name="audio_play_topic" default="/audio_play/audio" doc="the audio of the answer (audio_common_msgs/AudioData, 24 kHz S16LE mono), played by audio_play, or by another player given here" />
-  <arg name="speech_to_text_topic" default="/speech_to_text" doc="speech_recognition_msgs/SpeechRecognitionCandidates of a speech recognizer with use_audio_input false (ros_speech_recognition and the speech recognition of aibo-sdk publish /speech_to_text), and its /interim (std_msgs/String) for barge_in" />
+  <!-- the microphone -->
+  <arg name="microphone" default="audio_capture" doc="the microphone: audio_capture (capture_device), respeaker (the echo-cancelled audio of a ReSpeaker Mic Array v2.0 by respeaker_ros, which opens it itself: set the profile of its card of PipeWire / PulseAudio to output only), or none (another source of audio_capture_topic)" />
+  <arg name="audio_capture_topic" default="/audio_capture/audio" doc="the audio of the microphone (audio_common_msgs/AudioData, wave S16LE)" />
   <arg name="capture_device" default="" doc="the microphone of audio_capture, e.g. plughw:1,0 (arecord -l; plughw converts the rate and the format, hw does not)" />
   <arg name="sample_rate" default="16000" />
   <arg name="channels" default="1" />
-  <arg name="play_device" default="" doc="the speaker of audio_play, e.g. plughw:0,0 (aplay -l; plughw converts the rate and the format, hw does not)" />
-  <arg name="list_audio_devices" default="true" doc="print the audio devices of this computer at the start, and warn about device and play_device" />
-  <arg name="log_level" default="info" doc="debug for the transcripts of the user and the answers in the log (input_transcript, output_text), or info, warn, ..." />
+  <arg name="agc" default="true" doc="microphone respeaker: its automatic gain control (AGCONOFF); false not to amplify the residual echo" />
+  <arg name="echo_suppression" default="true" doc="microphone respeaker: its echo suppression (ECHOONOFF)" />
+  <arg name="gamma_e" default="1.0" doc="microphone respeaker: over-subtraction of the echo, its direct and early components (GAMMA_E, 0.0..3.0), e.g. 2.0 for more" />
+  <arg name="gamma_etail" default="1.0" doc="microphone respeaker: over-subtraction of the tail of the echo (GAMMA_ETAIL, 0.0..3.0)" />
+  <arg name="gamma_enl" default="1.0" doc="microphone respeaker: over-subtraction of the non-linear echo (GAMMA_ENL, 0.0..5.0)" />
+  <!-- a speech recognizer instead of the audio input -->
+  <arg name="speech_recognition" default="false" doc="true: ros_speech_recognition (jsk_3rdparty, not a dependency of openai_ros) hears the microphone, and its text is a text turn of the Realtime API, which only answers" />
+  <arg name="use_audio_input" default="true" doc="false: the text of another speech recognizer (speech_to_text_topic) is a text turn, instead of the audio of the microphone (as speech_recognition true does with ros_speech_recognition)" />
+  <arg name="speech_to_text_topic" default="/speech_to_text" doc="speech_recognition_msgs/SpeechRecognitionCandidates of the speech recognizer (ros_speech_recognition and the speech recognition of aibo-sdk publish /speech_to_text), and its /interim (std_msgs/String) for barge_in" />
+  <arg name="engine" default="GoogleCloudStream" doc="speech_recognition: the engine of ros_speech_recognition: GoogleCloudStream (interim results, needed for the barge-in), GoogleCloud, Google, ..." />
+  <arg name="recognition_language" default="ja-JP" doc="speech_recognition: the language of ros_speech_recognition (BCP-47, e.g. ja-JP)" />
+  <arg name="google_cloud_credentials_json" default="" doc="speech_recognition: the credentials of Google Cloud of GoogleCloud(Stream), or empty for GOOGLE_APPLICATION_CREDENTIALS" />
+  <arg name="self_cancellation" default="false" doc="speech_recognition: ros_speech_recognition does not hear while the answer is spoken (ROS1: ~tts_topic_names of audio_play_topic, jsk_3rdparty#586), so that it does not recognize the answer itself; it also stops barge_in" />
+  <!-- the speaker -->
+  <arg name="launch_audio_play" default="true" />
+  <arg name="audio_play_topic" default="/audio_play/audio" doc="the audio of the answer (audio_common_msgs/AudioData, 24 kHz S16LE mono), played by audio_play, or by another player given here" />
+  <arg name="play_device" default="" doc="the speaker of audio_play, e.g. plughw:0,0 (aplay -l; plughw converts the rate and the format, hw does not); with microphone respeaker, the ReSpeaker, the reference of its echo cancellation (empty: the default of PipeWire / PulseAudio set to it)" />
+  <arg name="list_audio_devices" default="true" doc="print the audio devices of this computer at the start, and warn about capture_device and play_device" />
+  <arg name="log_level" default="info" doc="debug for the transcripts of the user and the answers in the log (input_transcript, output_text), and the data on the topics, or info, warn, ..." />
+
+  <arg name="text_input" value="$(eval not use_audio_input or speech_recognition)" />
+  <arg name="input_audio_resolved" value="/realtime/unused_input_audio" if="$(arg text_input)" />
+  <arg name="input_audio_resolved" value="$(arg audio_capture_topic)" unless="$(arg text_input)" />
+  <arg name="speech_recognition_topic_resolved" value="$(arg speech_to_text_topic)" if="$(arg text_input)" />
+  <arg name="speech_recognition_topic_resolved" value="" unless="$(arg text_input)" />
 
   <node name="audio_devices" pkg="openai_ros" type="audio_devices.py" output="screen" if="$(arg list_audio_devices)"
         args="--capture=$(arg capture_device) --play=$(arg play_device)" />
 
-  <node name="audio_capture" pkg="audio_capture" type="audio_capture" output="screen" if="$(arg launch_audio_capture)">
+  <node name="audio_capture" pkg="audio_capture" type="audio_capture" output="screen" if="$(eval microphone == 'audio_capture')">
     <remap from="audio" to="$(arg audio_capture_topic)" />
     <param name="format" value="wave" />
     <param name="sample_format" value="S16LE" />
@@ -45,15 +65,37 @@
     <param name="device" value="$(arg capture_device)" />
   </node>
 
-  <!-- with use_audio_input false, the text of speech_to_text_topic instead of the audio -->
-  <arg name="input_audio_resolved" value="$(arg audio_capture_topic)" if="$(arg use_audio_input)" />
-  <arg name="input_audio_resolved" value="/realtime/unused_input_audio" unless="$(arg use_audio_input)" />
-  <arg name="speech_recognition_topic_resolved" value="" if="$(arg use_audio_input)" />
-  <arg name="speech_recognition_topic_resolved" value="$(arg speech_to_text_topic)" unless="$(arg use_audio_input)" />
+  <!-- the echo-cancelled audio of a ReSpeaker (its channel 0), its parameters written to it at start
+       (jsk_3rdparty#607) -->
+  <node name="respeaker_node" ns="respeaker" pkg="respeaker_ros" type="respeaker_node.py" output="screen"
+        respawn="true" respawn_delay="10" if="$(eval microphone == 'respeaker')">
+    <remap from="audio" to="$(arg audio_capture_topic)" />
+    <param name="AGCONOFF" value="$(arg agc)" />
+    <param name="ECHOONOFF" value="$(arg echo_suppression)" />
+    <param name="GAMMA_E" value="$(arg gamma_e)" />
+    <param name="GAMMA_ETAIL" value="$(arg gamma_etail)" />
+    <param name="GAMMA_ENL" value="$(arg gamma_enl)" />
+  </node>
+
+  <!-- ros_speech_recognition hears the microphone -->
+  <include if="$(arg speech_recognition)" file="$(find ros_speech_recognition)/launch/speech_recognition.launch">
+    <arg name="launch_sound_play" value="false" />
+    <arg name="launch_audio_capture" value="false" />
+    <arg name="audio_topic" value="$(arg audio_capture_topic)" />
+    <arg name="engine" value="$(arg engine)" />
+    <arg name="language" value="$(arg recognition_language)" />
+    <arg name="google_cloud_credentials_json" value="$(arg google_cloud_credentials_json)" />
+    <arg name="self_cancellation" value="$(arg self_cancellation)" />
+    <!-- no sound_play: the answer is the audio of the Realtime API -->
+    <arg name="tts_action_names" value="[]" />
+  </include>
+  <!-- self_cancellation by the audio of the answer (~tts_topic_names, jsk_3rdparty#586) -->
+  <rosparam param="speech_recognition/tts_topic_names" subst_value="true"
+            if="$(eval speech_recognition and self_cancellation)">[$(arg audio_play_topic)]</rosparam>
 
   <node name="realtime" pkg="openai_ros" type="realtime_node.py" output="screen">
     <param name="log_level" value="$(arg log_level)" />
-    <param name="expect_audio_input" value="$(arg use_audio_input)" />
+    <param name="expect_audio_input" value="$(eval not text_input)" />
     <param name="speech_recognition_topic" value="$(arg speech_recognition_topic_resolved)" type="str" />
     <remap from="~input_audio" to="$(arg input_audio_resolved)" />
     <param name="key" value="$(arg key)" />

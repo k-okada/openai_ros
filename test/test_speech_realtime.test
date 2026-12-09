@@ -1,6 +1,6 @@
 <launch>
   <!-- realtime_node.py with ~speech_recognition_topic (its audio input unused) against
-       mock_realtime_server.py (no network, no key), as speech_realtime.launch
+       mock_realtime_server.py (no network, no key), as realtime.launch speech_recognition:=true
        without ros_speech_recognition, whose results the check publishes -->
   <arg name="port" default="28767" />
   <arg name="log" default="/tmp/openai_ros_test_speech_realtime_ros1.log" />

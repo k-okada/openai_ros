@@ -346,11 +346,13 @@ roslaunch openai_ros realtime.launch language:=ja instructions:="日本語で短
 ros2 launch openai_ros realtime.launch.xml language:=ja instructions:="日本語で短く答えてください。"
 ```
 
-The launch files run `audio_capture` (the microphone, `launch_audio_capture`, `capture_device`) and `audio_play` (the
-speaker, `launch_audio_play`, `play_device`) of [audio_common](https://github.com/ros-drivers/audio_common) with the
-node, on `audio_capture_topic` (`/audio_capture/audio`) and `audio_play_topic` (`/audio_play/audio`); give
-`launch_audio_capture:=false audio_capture_topic:=/your/audio` to use another source of audio (or
-`launch_audio_play:=false audio_play_topic:=...` another player).
+The launch files run `audio_capture` (the microphone, `capture_device`) and `audio_play` (the speaker,
+`launch_audio_play`, `play_device`) of [audio_common](https://github.com/ros-drivers/audio_common) with the node, on
+`audio_capture_topic` (`/audio_capture/audio`) and `audio_play_topic` (`/audio_play/audio`). The microphone can also be
+a ReSpeaker (`microphone:=respeaker`, below), or another source of audio
+(`microphone:=none audio_capture_topic:=/your/audio`), and the user can also be heard by a speech recognizer
+(`speech_recognition:=true` for ros_speech_recognition, below); `launch_audio_play:=false audio_play_topic:=...` for
+another player.
 
 At the start they print the audio devices of the computer (`list_audio_devices:=false` not to), the default with `*`
 and the one given with `<-`, also the virtual ones of PipeWire / PulseAudio (e.g. of `module-echo-cancel`), e.g.
@@ -442,8 +444,8 @@ of the API (`test/mock_realtime_server.py`), without network or key.
 #### With ReSpeaker
 
 The [ReSpeaker Mic Array v2.0](https://wiki.seeedstudio.com/ReSpeaker_Mic_Array_v2.0/) cancels the echo of what it
-plays from its own speaker jack: `realtime_speech_respeaker.launch(.xml)` takes its echo-cancelled audio
-(`/respeaker/audio`, the channel 0 of its 6 channels firmware, by `respeaker_node.py` of
+plays from its own speaker jack: `microphone:=respeaker` takes its echo-cancelled audio (on `audio_capture_topic`, the
+channel 0 of its 6 channels firmware, by `respeaker_node.py` of
 [respeaker_ros](https://github.com/jsk-ros-pkg/jsk_3rdparty/tree/master/respeaker_ros), not a dependency of
 openai_ros) instead of `audio_capture`, and plays the answer from the ReSpeaker, so that the robot does not take its
 own voice for the user, and the barge-in still works.
@@ -453,14 +455,13 @@ own voice for the user, and the barge-in still works.
 pactl set-card-profile alsa_card.usb-SEEED_ReSpeaker_4_Mic_Array__UAC1.0_-00 output:analog-stereo
 pactl set-default-sink alsa_output.usb-SEEED_ReSpeaker_4_Mic_Array__UAC1.0_-00.analog-stereo
 # ROS1
-roslaunch openai_ros realtime_speech_respeaker.launch log_level:=debug
+roslaunch openai_ros realtime.launch microphone:=respeaker language:=ja log_level:=debug
 # ROS2
-ros2 launch openai_ros realtime_speech_respeaker.launch.xml log_level:=debug
+ros2 launch openai_ros realtime.launch.xml microphone:=respeaker language:=ja log_level:=debug
 ```
 
-Its arguments: `key`, `model`, `voice`, `instructions`, `language` (`ja`), `play_device` (empty: the default of
-PipeWire / PulseAudio, the ReSpeaker as above), `barge_in`, `echo_tail`, `vad_threshold`, `ignore_blank`,
-`log_level` as `realtime.launch`, and of the echo cancellation of the ReSpeaker, written to it at start
+`play_device` empty plays to the default of PipeWire / PulseAudio, the ReSpeaker as above. The arguments of the echo
+cancellation of the ReSpeaker, written to it at start
 ([jsk_3rdparty#607](https://github.com/jsk-ros-pkg/jsk_3rdparty/pull/607)): `agc` (`AGCONOFF`, `true`; `false` not to
 amplify the residual echo), `echo_suppression` (`ECHOONOFF`, `true`), `gamma_e`, `gamma_etail` (`GAMMA_E`,
 `GAMMA_ETAIL`, `1.0`, 0.0..3.0, the over-subtraction of the echo), `gamma_enl` (`GAMMA_ENL`, `1.0`, of the non-linear
@@ -471,8 +472,9 @@ echo). The others (`AECFREEZEONOFF`, ...) are parameters of `respeaker_node.py` 
 
 The user can also be heard by [ros_speech_recognition](https://github.com/jsk-ros-pkg/jsk_3rdparty/tree/master/ros_speech_recognition)
 (e.g. Google Cloud Speech-to-Text streaming), while the Realtime API only answers: `realtime_node.py` takes the
-recognized text as a text turn (`speech_recognition_topic`, `use_audio_input:=false` of `realtime.launch`), its own
-audio input unused, and the answer is spoken as above.
+recognized text as a text turn (`speech_recognition:=true` of `realtime.launch`, which runs ros_speech_recognition on
+the microphone, `audio_capture` or a ReSpeaker), its own audio input unused, and the answer is spoken as above
+(`use_audio_input:=false` for another recognizer on `speech_to_text_topic`, e.g. that of aibo-sdk).
 
 ```
 microphone -> ros_speech_recognition -> /speech_to_text (SpeechRecognitionCandidates)
@@ -483,16 +485,14 @@ ros_speech_recognition -> /speech_to_text/interim (while the answer is played) -
 ```
 # ROS1
 export OPENAI_API_KEY="xxxxxxxxx"
-roslaunch openai_ros speech_realtime.launch google_cloud_credentials_json:=/path/to/credentials.json
+roslaunch openai_ros realtime.launch speech_recognition:=true language:=ja google_cloud_credentials_json:=/path/to/credentials.json
 # ROS2
-ros2 launch openai_ros speech_realtime.launch.xml google_cloud_credentials_json:=/path/to/credentials.json
+ros2 launch openai_ros realtime.launch.xml speech_recognition:=true language:=ja google_cloud_credentials_json:=/path/to/credentials.json
 ```
 
-ros_speech_recognition is not a dependency of openai_ros (install it, or build jsk_3rdparty, to use these launch
-files). Their arguments: `engine` (`GoogleCloudStream`), `recognition_language` (`ja-JP`, of ros_speech_recognition),
-`google_cloud_credentials_json`, `launch_audio_capture`, `audio_topic`, `capture_device`, `barge_in` (`true`),
-`self_cancellation` (`false`), and `key`, `model`, `url`, `voice`, `instructions`, `language` (`ja`, of the
-Realtime API), `launch_audio_play`, `play_device`, `log_level` as `realtime.launch`.
+ros_speech_recognition is not a dependency of openai_ros (install it, or build jsk_3rdparty, to use
+`speech_recognition:=true`). Its arguments: `engine` (`GoogleCloudStream`), `recognition_language` (`ja-JP`),
+`google_cloud_credentials_json`, `self_cancellation` (`false`).
 
 `barge_in`: the first interim text (`/speech_to_text/interim`, `~voice_interim_topic` of ros_speech_recognition,
 `GoogleCloudStream` only) while the answer is played stops it, once per answer.
@@ -505,10 +505,10 @@ Realtime API), `launch_audio_play`, `play_device`, `log_level` as `realtime.laun
   result also repeats the phrases recognized earlier in the stream, and the model is asked them again.
 - Self cancellation vs. barge-in: the recognizer hears the speaker too, and would take the answer for the user.
   `self_cancellation:=true` stops the recognition while the answer is played (`~tts_topic_names` of
-  `/audio_play/audio`, which needs [jsk_3rdparty#586](https://github.com/jsk-ros-pkg/jsk_3rdparty/pull/586), and
+  `audio_play_topic`, which needs [jsk_3rdparty#586](https://github.com/jsk-ros-pkg/jsk_3rdparty/pull/586), and
   is set by the ROS1 launch file only), but then the user can't stop the answer by speaking (no barge-in). The default,
-  `barge_in:=true self_cancellation:=false`, needs audio without the answer in it: an echo-cancelled `audio_topic`,
-  e.g. `/aec/output` of an acoustic echo canceller, a microphone array with AEC (e.g. ReSpeaker), or a source of
+  `barge_in:=true self_cancellation:=false`, needs audio without the answer in it: an echo-cancelled microphone,
+  e.g. `/aec/output` of an acoustic echo canceller, a ReSpeaker (`microphone:=respeaker`), or a source of
   PulseAudio's `module-echo-cancel` (`pactl load-module module-echo-cancel` and capture from it), or a headset.
 
 The test (`test/test_speech_realtime.test` of ROS1, `test/test_speech_realtime_launch_test.py` of ROS2) runs
