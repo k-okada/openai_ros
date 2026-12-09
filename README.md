@@ -439,6 +439,30 @@ The DEBUG logs can also be turned on while the node runs: `rosservice call /real
 The test (`test/test_realtime.test` of ROS1, `test/test_realtime_launch_test.py` of ROS2) runs the node against a mock
 of the API (`test/mock_realtime_server.py`), without network or key.
 
+#### With ReSpeaker
+
+The [ReSpeaker Mic Array v2.0](https://wiki.seeedstudio.com/ReSpeaker_Mic_Array_v2.0/) cancels the echo of what it
+plays from its own speaker jack: `realtime_speech_respeaker.launch(.xml)` takes its echo-cancelled audio
+(`/respeaker/audio`, the channel 0 of its 6 channels firmware, by `respeaker_node.py` of
+[respeaker_ros](https://github.com/jsk-ros-pkg/jsk_3rdparty/tree/master/respeaker_ros), not a dependency of
+openai_ros) instead of `audio_capture`, and plays the answer from the ReSpeaker, so that the robot does not take its
+own voice for the user, and the barge-in still works.
+
+```
+# respeaker_node.py opens the ReSpeaker itself: PipeWire / PulseAudio keeps only its output
+pactl set-card-profile alsa_card.usb-SEEED_ReSpeaker_4_Mic_Array__UAC1.0_-00 output:analog-stereo
+pactl set-default-sink alsa_output.usb-SEEED_ReSpeaker_4_Mic_Array__UAC1.0_-00.analog-stereo
+# ROS1
+roslaunch openai_ros realtime_speech_respeaker.launch log_level:=debug
+# ROS2
+ros2 launch openai_ros realtime_speech_respeaker.launch.xml log_level:=debug
+```
+
+Its arguments: `key`, `model`, `voice`, `instructions`, `language` (`ja`), `play_device` (empty: the default of
+PipeWire / PulseAudio, the ReSpeaker as above), `barge_in`, `echo_tail`, `vad_threshold`, `ignore_blank`,
+`log_level` as `realtime.launch`. The parameters of the echo cancellation of the ReSpeaker (`ECHOONOFF`,
+`AECFREEZEONOFF`, `GAMMA_E`, ...) are those of `respeaker_node.py` (dynamic_reconfigure, `/respeaker/respeaker_node`).
+
 #### With ros_speech_recognition (pattern B)
 
 The user can also be heard by [ros_speech_recognition](https://github.com/jsk-ros-pkg/jsk_3rdparty/tree/master/ros_speech_recognition)
