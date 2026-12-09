@@ -16,6 +16,11 @@ from std_msgs.msg import Bool, Empty, String
 import realtime_impl
 
 
+def _type_name(type_):
+    "e.g. audio_common_msgs/msg/AudioData"
+    return '{}/msg/{}'.format(type_.__module__.split('.')[0], type_.__name__)
+
+
 class RealtimeNode(Node):
 
     def __init__(self):
@@ -60,11 +65,12 @@ class RealtimeNode(Node):
             on_interrupt=lambda: self.pub_interrupt.publish(Empty()),
             on_error=lambda e: None)
         self.client.start_retrying(rclpy.ok)
-        self.sub_input_audio = self.create_subscription(
-            AudioData, '~/input_audio', lambda msg: self.client.append_audio(bytes(msg.data)), 100)
+        self.topics = realtime_impl.TopicLog(self.get_logger())
+        self.sub_input_audio = self._subscribe(
+            '~/input_audio', AudioData, lambda msg: self.client.append_audio(bytes(msg.data)), qos=100)
         self.client.input_topic = '~/input_audio ({})'.format(self.sub_input_audio.topic_name)  # for the warnings
-        self.create_subscription(String, '~/input_text', lambda msg: self.client.send_text(msg.data), 10)
-        self.create_subscription(Empty, '~/cancel', lambda msg: self.client.cancel(), 1)
+        self._subscribe('~/input_text', String, lambda msg: self.client.send_text(msg.data), text=lambda msg: msg.data)
+        self._subscribe('~/cancel', Empty, lambda msg: self.client.cancel(), qos=1, text=lambda msg: 'cancel')
 
         # optional: the text of a speech recognizer (speech_recognition_msgs/SpeechRecognitionCandidates, e.g.
         # ros_speech_recognition or the speech recognition of aibo-sdk) as text turns, and its interim results
@@ -72,11 +78,17 @@ class RealtimeNode(Node):
         speech_topic = p('speech_recognition_topic', '')
         if speech_topic:
             self._speech_relay = realtime_impl.SpeechRelay(self.client, self.get_logger().debug, barge_in)
-            self.create_subscription(
-                SpeechRecognitionCandidates, speech_topic,
-                lambda msg: self._speech_relay.candidates(list(msg.transcript)), 10)
-            self.create_subscription(
-                String, speech_topic + '/interim', lambda msg: self._speech_relay.interim(msg.data), 10)
+            self._subscribe(speech_topic, SpeechRecognitionCandidates,
+                            lambda msg: self._speech_relay.candidates(list(msg.transcript)),
+                            text=lambda msg: msg.transcript[0] if msg.transcript else '',
+                            role='~/speech_recognition_topic')
+            self._subscribe(speech_topic + '/interim', String, lambda msg: self._speech_relay.interim(msg.data),
+                            text=lambda msg: msg.data, role='~/speech_recognition_topic/interim')
+        for role, pub in (('~/output_audio', self.pub_audio), ('~/input_transcript', self.pubs['input_transcript']),
+                          ('~/output_text', self.pubs['output_text']), ('~/speaking', self.pub_speaking),
+                          ('~/interrupt', self.pub_interrupt)):
+            self.topics.add(False, role, _type_name(pub.msg_type), topic=pub.topic_name)
+        self.topics.log()
 
         self.wiring = realtime_impl.WiringCheck(
             self.get_logger(), self.pub_audio.topic_name,
@@ -84,6 +96,12 @@ class RealtimeNode(Node):
         self.create_timer(5.0, lambda: self.wiring(
             self.pub_audio.get_subscription_count() > 0,
             self.count_publishers(self.sub_input_audio.topic_name) > 0))
+
+    def _subscribe(self, name, type_, callback, qos=10, text=None, role=None):
+        entry, logged = self.topics.add(True, role or name, _type_name(type_), callback, text)
+        sub = self.create_subscription(type_, name, logged, qos)
+        entry['topic'] = sub.topic_name
+        return sub
 
     def _get_param(self, name, default):
         self.declare_parameter(name, default)

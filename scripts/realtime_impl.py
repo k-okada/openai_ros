@@ -525,7 +525,6 @@ class SpeechRelay:
         "The first transcript of a finished recognition, if not empty, as a text turn."
         text = transcripts[0].strip() if transcripts else ''
         if text:
-            self.logger('speech: {}'.format(text))
             self.cancelled = False  # this utterance is done; a new barge-in may cancel the next answer
             self.client.send_text(text)
 
@@ -535,6 +534,38 @@ class SpeechRelay:
             self.cancelled = True
             self.logger('speech: barge-in by "{}"'.format(text.strip()))
             self.client.cancel()
+
+
+class TopicLog(object):
+    """The topics of the node, listed at start (INFO) so that one sees where
+    it waits and publishes, and the first data on each input (DEBUG) so that
+    one sees which ones come; the text inputs are logged (DEBUG) each with
+    their topic and type. add() returns the entry (its 'topic' set by the
+    ROS1/ROS2 wiring once resolved) and the callback to subscribe with."""
+
+    def __init__(self, logger):
+        self.logger = logger
+        self.entries = []
+
+    def add(self, subscribed, role, type_, callback=None, text=None, topic=None):
+        entry = {'subscribed': subscribed, 'role': role, 'type': type_, 'topic': topic or role, 'seen': False}
+        self.entries.append(entry)
+        if callback is None:
+            return entry, None
+
+        def logged(msg):
+            if not entry['seen']:
+                entry['seen'] = True
+                self.logger.debug('realtime: the first data on {} ({}, {})'.format(entry['topic'], role, type_))
+            if text is not None:
+                self.logger.debug('realtime: {} ({}): {}'.format(entry['topic'], type_, text(msg)))
+            callback(msg)
+        return entry, logged
+
+    def log(self):
+        for entry in self.entries:
+            self.logger.info('realtime: {} {} ({}, {})'.format(
+                'subscribes' if entry['subscribed'] else 'publishes', entry['topic'], entry['role'], entry['type']))
 
 
 class WiringCheck(object):

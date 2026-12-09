@@ -70,10 +70,18 @@ def main():
         on_error=lambda e: None)
     if not client.start_retrying(lambda: not rospy.is_shutdown()):
         return
-    sub_audio = rospy.Subscriber('~input_audio', AudioData, lambda msg: client.append_audio(msg.data), queue_size=100)
+    topics = realtime_impl.TopicLog(logger)
+
+    def subscribe(name, type_, callback, text=None, queue_size=10, role=None):
+        entry, logged = topics.add(True, role or name, type_._type, callback, text)
+        sub = rospy.Subscriber(name, type_, logged, queue_size=queue_size)
+        entry['topic'] = sub.resolved_name
+        return sub
+
+    sub_audio = subscribe('~input_audio', AudioData, lambda msg: client.append_audio(msg.data), queue_size=100)
     client.input_topic = '~input_audio ({})'.format(sub_audio.resolved_name)  # for the warnings
-    rospy.Subscriber('~input_text', String, lambda msg: client.send_text(msg.data), queue_size=10)
-    rospy.Subscriber('~cancel', Empty, lambda msg: client.cancel(), queue_size=1)
+    subscribe('~input_text', String, lambda msg: client.send_text(msg.data), text=lambda msg: msg.data)
+    subscribe('~cancel', Empty, lambda msg: client.cancel(), text=lambda msg: 'cancel')
 
     # optional: the text of a speech recognizer (speech_recognition_msgs/SpeechRecognitionCandidates, e.g.
     # ros_speech_recognition or the speech recognition of aibo-sdk) as text turns, and its interim results
@@ -81,9 +89,15 @@ def main():
     speech_topic = p('speech_recognition_topic', '')
     if speech_topic:
         relay = realtime_impl.SpeechRelay(client, rospy.logdebug, barge_in)
-        rospy.Subscriber(speech_topic, SpeechRecognitionCandidates,
-                         lambda msg: relay.candidates(msg.transcript), queue_size=10)
-        rospy.Subscriber(speech_topic + '/interim', String, lambda msg: relay.interim(msg.data), queue_size=10)
+        subscribe(speech_topic, SpeechRecognitionCandidates, lambda msg: relay.candidates(msg.transcript),
+                  text=lambda msg: msg.transcript[0] if msg.transcript else '', role='~speech_recognition_topic')
+        subscribe(speech_topic + '/interim', String, lambda msg: relay.interim(msg.data), text=lambda msg: msg.data,
+                  role='~speech_recognition_topic/interim')
+    for role, pub in (('~output_audio', pub_audio), ('~input_transcript', pubs['input_transcript']),
+                      ('~output_text', pubs['output_text']), ('~speaking', pub_speaking),
+                      ('~interrupt', pub_interrupt)):
+        topics.add(False, role, pub.type, topic=pub.resolved_name)
+    topics.log()
 
     wiring = realtime_impl.WiringCheck(logger, pub_audio.resolved_name,
                                        client.input_topic if expect_audio_input else None)
