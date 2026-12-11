@@ -121,6 +121,8 @@ if("$ENV{ROS_VERSION}" EQUAL 2)
     add_launch_test(test/test_realtime_ignore_blank_launch_test.py TIMEOUT 180)
     # ~speech_recognition_topic and ~cancel of realtime_node.py, with the mock
     add_launch_test(test/test_speech_realtime_launch_test.py TIMEOUT 180)
+    # ~tts_action of realtime_node.py (the text answer read aloud by a fake action, as of VOICEVOX), with the mock
+    add_launch_test(test/test_realtime_tts_launch_test.py TIMEOUT 180)
   endif()
 
   ament_export_dependencies(rosidl_default_runtime)
@@ -213,6 +215,7 @@ if(CATKIN_ENABLE_TESTING)
   add_rostest(test/test_realtime.test)
   add_rostest(test/test_realtime_ignore_blank.test)
   add_rostest(test/test_speech_realtime.test)
+  add_rostest(test/test_realtime_tts.test)
 endif()
 
 # launch/openai.launch's local_llm option helpers: plain bash, no

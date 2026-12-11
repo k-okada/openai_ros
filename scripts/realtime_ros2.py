@@ -3,10 +3,12 @@
 callbacks of realtime_impl.RealtimeClient, which does the rest."""
 
 import os
+import time
 
 import rclpy
 import rclpy.logging
 from audio_common_msgs.msg import AudioData, AudioInfo
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -46,6 +48,12 @@ class RealtimeNode(Node):
         expect_audio_input = p('expect_audio_input', True)
         barge_in = p('barge_in', True)
         silence_warning = p('silence_warning', 10.0)
+        # optional: the text answer (~output_modality text) spoken by the action of sound_play's SoundRequest (e.g.
+        # /voicevox/robotsound_jp of voicevox), instead of the audio of the API; empty (default) for none
+        tts_action = p('tts_action', '')
+        # ~tts_speaker: an id (int) or a name (str), read for each sentence
+        self.declare_parameter('tts_speaker', '', ParameterDescriptor(dynamic_typing=True))
+        tts_say = self._make_tts_say(tts_action, float(p('tts_volume', 1.0))) if tts_action else None
         self.client = realtime_impl.RealtimeClient(
             self.get_logger(), p('key', '') or os.environ.get('OPENAI_API_KEY', ''),
             model=p('model', 'gpt-realtime-2.1'), url=p('url', realtime_impl.DEFAULT_URL), voice=p('voice', 'marin'),
@@ -55,7 +63,8 @@ class RealtimeNode(Node):
             input_channels=p('input_channels', 1), playback_lead=p('playback_lead', 0.2),
             silence_warning=silence_warning if expect_audio_input else 0.0, vad_threshold=p('vad_threshold', 0.5),
             noise_reduction=p('noise_reduction', 'far_field'), ignore_blank=p('ignore_blank', False),
-            barge_in=barge_in, echo_tail=p('echo_tail', 0.5),
+            barge_in=barge_in, echo_tail=p('echo_tail', 0.5), tts_say=tts_say,
+            tts_max_chars=p('tts_max_chars', 40),
             on_input_transcript_delta=lambda s: self.pubs['input_transcript_delta'].publish(String(data=s)),
             on_input_transcript=lambda s: self.pubs['input_transcript'].publish(String(data=s)),
             on_output_text_delta=lambda s: self.pubs['output_text_delta'].publish(String(data=s)),
@@ -88,6 +97,8 @@ class RealtimeNode(Node):
                           ('~/output_text', self.pubs['output_text']), ('~/speaking', self.pub_speaking),
                           ('~/interrupt', self.pub_interrupt)):
             self.topics.add(False, role, _type_name(pub.msg_type), topic=pub.topic_name)
+        if tts_action:
+            self.topics.add(False, '~/tts_action', 'sound_play_msgs/action/SoundRequest', topic=tts_action)
         self.topics.log()
 
         self.wiring = realtime_impl.WiringCheck(
@@ -96,6 +107,47 @@ class RealtimeNode(Node):
         self.create_timer(5.0, lambda: self.wiring(
             self.pub_audio.get_subscription_count() > 0,
             self.count_publishers(self.sub_input_audio.topic_name) > 0))
+
+    def _make_tts_say(self, action, volume):
+        """say(text, cancelled) of realtime_impl.TextSpeaker by the action (sound_play_msgs/action/SoundRequest,
+        SAY PLAY_ONCE, as voicevox serves) in the voice ~tts_speaker. It runs in the thread of TextSpeaker, while
+        rclpy.spin() completes its futures."""
+        from rclpy.action import ActionClient
+        from sound_play_msgs.action import SoundRequest as SoundRequestAction
+        from sound_play_msgs.msg import SoundRequest
+        client = ActionClient(self, SoundRequestAction, action)
+
+        def wait(future, cancelled):
+            while not future.done():
+                if cancelled() or not rclpy.ok():
+                    return False
+                time.sleep(0.02)
+            return True
+
+        def say(text, cancelled):
+            while not client.wait_for_server(timeout_sec=5.0):
+                if cancelled() or not rclpy.ok():
+                    return
+                self.get_logger().warning('realtime: waiting for the action {} of ~tts_action'.format(action))
+            goal = SoundRequestAction.Goal(sound_request=SoundRequest(
+                sound=SoundRequest.SAY, command=SoundRequest.PLAY_ONCE, volume=volume, arg=text,
+                arg2=str(self.get_parameter('tts_speaker').value)))
+            # the action of voicevox rejects a goal while it still speaks, e.g. the one just cancelled
+            deadline = time.monotonic() + 10.0
+            while True:
+                future = client.send_goal_async(goal)
+                if not wait(future, cancelled):
+                    return
+                handle = future.result()
+                if handle.accepted:
+                    break
+                if time.monotonic() > deadline:
+                    self.get_logger().error('realtime: the goal of ~tts_action was rejected: {}'.format(text))
+                    return
+                time.sleep(0.1)
+            if not wait(handle.get_result_async(), cancelled):
+                handle.cancel_goal_async()
+        return say
 
     def _subscribe(self, name, type_, callback, qos=10, text=None, role=None):
         entry, logged = self.topics.add(True, role or name, _type_name(type_), callback, text)

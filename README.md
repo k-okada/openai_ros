@@ -366,8 +366,9 @@ microphone:=none (another source)   --+         |                       ^
 | `use_audio_input:=false` (`microphone:=none` if not needed) | as above | another recognizer on `speech_to_text_topic` (e.g. that of aibo-sdk) |
 
 The answer is played by `audio_play` (`play_device`); `launch_audio_play:=false audio_play_topic:=...` for another
-player. respeaker_ros and ros_speech_recognition (jsk_3rdparty) are not dependencies of openai_ros: install them, or
-build jsk_3rdparty, to use `microphone:=respeaker` or `speech_recognition:=true`.
+player. It is in the voice of the Realtime API, or, with `speech_synthesis:=voicevox`, read aloud by VOICEVOX
+([below](#with-voicevox)). respeaker_ros and ros_speech_recognition (jsk_3rdparty) are not dependencies of
+openai_ros: install them, or build jsk_3rdparty, to use `microphone:=respeaker` or `speech_recognition:=true`.
 
 #### Launch arguments
 
@@ -383,6 +384,8 @@ build jsk_3rdparty, to use `microphone:=respeaker` or `speech_recognition:=true`
 | `engine`, `recognition_language`, `google_cloud_credentials_json`, `self_cancellation` | `GoogleCloudStream`, `ja-JP`, , `false` | of ros_speech_recognition |
 | `use_audio_input` | `true` | `false`: the text of another recognizer instead of the audio |
 | `speech_to_text_topic` | `/speech_to_text` | the text of the recognizer (`speech_recognition_msgs/SpeechRecognitionCandidates`), and its `/interim` for the barge-in |
+| `speech_synthesis` | `realtime` | `realtime`: the answer in the voice of the Realtime API; `voicevox`: its text read aloud by VOICEVOX ([below](#with-voicevox)) |
+| `voicevox_default_speaker`, `voicevox_use_docker`, `voicevox_use_gpu`, `voicevox_remote_only`, `voicevox_host`, `voicevox_port` | | of VOICEVOX ([below](#with-voicevox)) |
 | `launch_audio_play`, `audio_play_topic`, `play_device` | `true`, `/audio_play/audio`, | the speaker |
 | `list_audio_devices` | `true` | print the audio devices at the start |
 
@@ -481,6 +484,27 @@ roslaunch openai_ros realtime.launch speech_recognition:=true language:=ja googl
   `audio_play_topic`, [jsk_3rdparty#586](https://github.com/jsk-ros-pkg/jsk_3rdparty/pull/586), ROS1 only), but
   then the user can't stop the answer by speaking.
 
+#### With VOICEVOX
+
+`speech_synthesis:=voicevox` reads the text answer aloud by
+[VOICEVOX](https://github.com/jsk-ros-pkg/jsk_3rdparty/tree/master/3rdparty/voicevox) (jsk_3rdparty, not a dependency
+of openai_ros), a sentence at a time, instead of the voice of the Realtime API. The barge-in stops it as well.
+
+```
+roslaunch openai_ros realtime.launch speech_synthesis:=voicevox language:=ja
+roslaunch openai_ros realtime.launch speech_synthesis:=voicevox voicevox_default_speaker:=3  # ずんだもん
+roslaunch openai_ros realtime.launch speech_synthesis:=voicevox speech_recognition:=true google_cloud_credentials_json:=/path/to/credentials.json
+```
+
+| Argument | Default | |
+|---|---|---|
+| `voicevox_default_speaker` | `$VOICEVOX_DEFAULT_SPEAKER_ID` or `2` | the speaker, e.g. `3` for ずんだもん (`list_speakers.py` of voicevox) |
+| `voicevox_use_docker` | `true` | the engine in the official Docker image; `false` for the one built into the voicevox package |
+| `voicevox_use_gpu` | `false` | the GPU image of the Docker engine |
+| `voicevox_remote_only`, `voicevox_host`, `voicevox_port` | `false`, `localhost`, `50021` | `voicevox_remote_only:=true`: the engine at `voicevox_host`:`voicevox_port` (e.g. on another machine) |
+
+The credit of the voice, e.g. 「VOICEVOX:ずんだもん」, is needed where the speech is published.
+
 #### `realtime_node.py`
 
 | Topic | Type | |
@@ -494,7 +518,8 @@ roslaunch openai_ros realtime.launch speech_recognition:=true language:=ja googl
 | `~output_audio_info` (latched) | `audio_common_msgs/AudioInfo` | the format of `~output_audio` |
 | `~input_transcript`, `~input_transcript_delta` | `std_msgs/String` | the transcription of the user, final and streaming |
 | `~output_text`, `~output_text_delta` | `std_msgs/String` | the transcript (or text) of the answer, final and streaming |
-| `~speaking` (latched) | `std_msgs/Bool` | true while the answer is played |
+| `tts_action` (action client, if given) | `sound_play/SoundRequestAction` (ROS2: `sound_play_msgs/action/SoundRequest`) | the text answer read aloud, a sentence a goal |
+| `~speaking` (latched) | `std_msgs/Bool` | true while the answer is played (or read aloud by `tts_action`) |
 | `~interrupt` | `std_msgs/Empty` | the answer was interrupted by the user (barge-in) |
 
 | Parameter | Default | |
@@ -516,6 +541,10 @@ roslaunch openai_ros realtime.launch speech_recognition:=true language:=ja googl
 | `input_sample_rate`, `input_channels` | `16000`, `1` | the format of `~input_audio` (S16LE) |
 | `playback_lead` | `0.2` | seconds of the answer published ahead of its playback |
 | `speech_recognition_topic` | | the text of a speech recognizer as text turns, instead of the audio input |
+| `tts_action` | | the action of sound_play's `SoundRequest` (e.g. `/voicevox/robotsound_jp`) which reads the text answer aloud (with `output_modality` `text`), instead of the audio of the API; empty for none |
+| `tts_speaker` | | the voice of `tts_action` (`arg2` of `SoundRequest`, of VOICEVOX a speaker id), read for each sentence; empty for the default of the server |
+| `tts_volume` | `1.0` | the volume of `tts_action` |
+| `tts_max_chars` | `40` | a long sentence is sent to `tts_action` from a comma after this many characters (0: at the end of the sentence only) |
 | `expect_audio_input` | `true` | `false` when the user is heard by `speech_recognition_topic`: `~input_audio` is not watched then |
 | `silence_warning` | `10.0` | warn when the input audio is silent (e.g. no microphone, the monitor of a speaker) or does not come (e.g. `audio_capture` died, its device stalled) this long, seconds; 0.0 not to |
 | `log_level` | `info` | `debug` for the transcripts and the data on the topics |
@@ -538,5 +567,6 @@ roslaunch openai_ros realtime.launch speech_recognition:=true language:=ja googl
   new session without the conversation so far.
 
 The tests run the node against a mock of the API (`test/mock_realtime_server.py`), without network or key:
-`test/test_realtime.test`, `test/test_realtime_ignore_blank.test`, `test/test_speech_realtime.test` (ROS1) and
-their `*_launch_test.py` (ROS2).
+`test/test_realtime.test`, `test/test_realtime_ignore_blank.test`, `test/test_speech_realtime.test`,
+`test/test_realtime_tts.test` (`tts_action`, with a fake action of the synthesizer) (ROS1) and their
+`*_launch_test.py` (ROS2).

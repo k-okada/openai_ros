@@ -29,6 +29,29 @@ class _RospyLogger:
         rospy.logdebug(msg)
 
 
+def make_tts_say(action, volume):
+    """say(text, cancelled) of realtime_impl.TextSpeaker by the action (sound_play/SoundRequestAction, SAY
+    PLAY_ONCE, as voicevox serves) in the voice ~tts_speaker (read for each sentence, so that it can be changed at
+    runtime; empty: the default of the server)."""
+    import actionlib
+    from sound_play.msg import SoundRequest, SoundRequestAction, SoundRequestGoal
+    client = actionlib.SimpleActionClient(action, SoundRequestAction)
+
+    def say(text, cancelled):
+        while not client.wait_for_server(rospy.Duration(5.0)):
+            if cancelled() or rospy.is_shutdown():
+                return
+            rospy.logwarn('realtime: waiting for the action {} of ~tts_action'.format(action))
+        client.send_goal(SoundRequestGoal(sound_request=SoundRequest(
+            sound=SoundRequest.SAY, command=SoundRequest.PLAY_ONCE, volume=volume, arg=text,
+            arg2=str(rospy.get_param('~tts_speaker', '')))))
+        while not client.wait_for_result(rospy.Duration(0.05)):
+            if cancelled() or rospy.is_shutdown():
+                client.cancel_goal()
+                return
+    return say
+
+
 def main():
     rospy.init_node('realtime')
     p = lambda name, default: rospy.get_param('~' + name, default)
@@ -49,6 +72,10 @@ def main():
     expect_audio_input = p('expect_audio_input', True)
     barge_in = p('barge_in', True)
     logger = _RospyLogger()
+    # optional: the text answer (~output_modality text) spoken by the action of sound_play's SoundRequest (e.g.
+    # /voicevox/robotsound_jp of voicevox), instead of the audio of the API; empty (default) for none
+    tts_action = p('tts_action', '')
+    tts_say = make_tts_say(tts_action, p('tts_volume', 1.0)) if tts_action else None
     client = realtime_impl.RealtimeClient(
         logger, p('key', '') or os.environ.get('OPENAI_API_KEY', ''),
         model=p('model', 'gpt-realtime-2.1'), url=p('url', realtime_impl.DEFAULT_URL), voice=p('voice', 'marin'),
@@ -59,7 +86,7 @@ def main():
         silence_warning=p('silence_warning', 10.0) if expect_audio_input else 0.0,
         vad_threshold=p('vad_threshold', 0.5),
         noise_reduction=p('noise_reduction', 'far_field'), ignore_blank=p('ignore_blank', False),
-        barge_in=barge_in, echo_tail=p('echo_tail', 0.5),
+        barge_in=barge_in, echo_tail=p('echo_tail', 0.5), tts_say=tts_say, tts_max_chars=p('tts_max_chars', 40),
         on_input_transcript_delta=lambda s: pubs['input_transcript_delta'].publish(String(data=s)),
         on_input_transcript=lambda s: pubs['input_transcript'].publish(String(data=s)),
         on_output_text_delta=lambda s: pubs['output_text_delta'].publish(String(data=s)),
@@ -97,6 +124,8 @@ def main():
                       ('~output_text', pubs['output_text']), ('~speaking', pub_speaking),
                       ('~interrupt', pub_interrupt)):
         topics.add(False, role, pub.type, topic=pub.resolved_name)
+    if tts_action:
+        topics.add(False, '~tts_action', 'sound_play/SoundRequestAction', topic=rospy.resolve_name(tts_action))
     topics.log()
 
     wiring = realtime_impl.WiringCheck(logger, pub_audio.resolved_name,

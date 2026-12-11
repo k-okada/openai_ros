@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """A mock of the OpenAI Realtime API (WebSocket) for the tests of
 realtime_node.py, no network nor key: usage mock_realtime_server.py PORT LOG
-[TEXT_AUDIO_SECONDS].
+[TEXT_AUDIO_SECONDS [TEXT_ANSWER]].
 
 It answers like the server VAD of the API: after 0.6 s of appended audio, a
 turn of the user (speech_started, speech_stopped, its transcription, and an
 answer of 2 s of audio, sent at once, faster than real time, with its
 transcript); 0.5 s of audio after that answer, a barge-in (speech_started)
 during its playback. A text turn (conversation.item.create, response.create)
-is answered in text, or, with TEXT_AUDIO_SECONDS, in audio of that length
+is answered in text (TEXT_ANSWER, by default テキストの答えです, in two
+deltas), or, with TEXT_AUDIO_SECONDS (not 0), in audio of that length
 (and its transcript), whose response.done comes after that time in real time,
 or at once as cancelled by response.cancel. Each client event type (and
 audio_end_ms of conversation.item.truncate, the text of
@@ -75,6 +76,7 @@ def main():
     port = int(argv[0])
     log = open(argv[1], 'w', buffering=1)
     text_audio_seconds = float(argv[2]) if len(argv) > 2 else 0
+    text_answer = argv[3] if len(argv) > 3 else 'テキストの答えです'
 
     def handler(ws):
         appended = 0  # bytes of 24 kHz audio
@@ -150,11 +152,11 @@ def main():
                     timer = threading.Timer(text_audio_seconds, done, (response_id, 'completed'))
                     with lock:
                         pending[response_id] = timer
-                        answer(ws, response_id, 'item_out{}'.format(n), 'テキストの答えです', text_audio_seconds,
+                        answer(ws, response_id, 'item_out{}'.format(n), text_answer, text_audio_seconds,
                                done=False)
                     timer.start()
                 else:
-                    answer(ws, response_id, 'item_out{}'.format(n), 'テキストの答えです', 0)
+                    answer(ws, response_id, 'item_out{}'.format(n), text_answer, 0)
             elif t == 'response.cancel':
                 for response_id in list(pending):
                     pending[response_id].cancel()

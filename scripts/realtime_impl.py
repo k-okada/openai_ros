@@ -19,10 +19,16 @@ speech_started), the rest of the answer is dropped here: the playback stops
 within `playback_lead`, and the conversation is truncated to the audio which
 was actually played (conversation.item.truncate), so the model knows where it
 was interrupted.
+
+With `tts_say` (and output_modalities text), the text of the answer is spoken
+by another speech synthesizer instead (TextSpeaker, e.g. by the action of
+VOICEVOX), a sentence at a time as soon as it is complete; `speaking`, the
+barge-ins and the cancel stop it as they stop the audio of the API.
 """
 
 import array
 import base64
+import collections
 import json
 import sys
 import threading
@@ -87,13 +93,15 @@ class RealtimeClient(object):
     threads of this client): on_input_transcript_delta(str),
     on_input_transcript(str), on_output_text_delta(str), on_output_text(str),
     on_output_audio(bytes of 24 kHz S16LE mono), on_speaking(bool),
-    on_interrupt(), on_event(dict) for every server event, on_error(str)."""
+    on_interrupt(), on_event(dict) for every server event, on_error(str).
+    tts_say(text, cancelled): speaks a sentence of the text answer (see
+    TextSpeaker), or None for the audio of the API."""
 
     def __init__(self, logger, key, model='gpt-realtime-2.1', url=DEFAULT_URL, voice='marin', instructions='',
                  output_modalities=('audio',), transcription_model='gpt-4o-mini-transcribe', language='',
                  turn_detection='server_vad', input_rate=16000, input_channels=1, playback_lead=0.2,
                  silence_warning=10.0, vad_threshold=0.5, noise_reduction='far_field', ignore_blank=False,
-                 barge_in=True, echo_tail=0.5, **callbacks):
+                 barge_in=True, echo_tail=0.5, tts_say=None, tts_max_chars=40, **callbacks):
         self.logger = logger
         self.key = key
         self.model = model
@@ -122,6 +130,14 @@ class RealtimeClient(object):
         self.spoke_at = None  # time.monotonic() when the last answer was played to its end
         self.muted = False  # the microphone is sent as silence now (barge_in false)
         self.callbacks = callbacks
+        # the text answer spoken by another speech synthesizer (tts_say), instead of the audio of the API
+        self.text_speaker = None
+        if tts_say is not None:
+            if 'text' not in self.output_modalities:
+                logger.warning('realtime: tts_say speaks the text answer: output_modality should be text')
+            self.text_speaker = TextSpeaker(tts_say, self._set_speaking, logger, tts_max_chars)
+            threading.Thread(target=self.text_speaker.run, daemon=True).start()
+        self.response_id = None  # of the response being generated
         self.resampler = Resampler(input_rate, API_RATE, input_channels)
         # warn once when the input audio has been silent this long (seconds, 0.0 not to), e.g. of a microphone not
         # connected, muted, or of the monitor of a sink, until it is not silent anymore
@@ -184,6 +200,11 @@ class RealtimeClient(object):
             # may answer in English, so ask for the language of the user
             name = LANGUAGE_NAMES.get(self.language.split('-')[0].lower(), self.language)
             instructions = 'Always speak and answer in {}, the language of the user.'.format(name)
+        if not self.instructions and self.text_speaker is not None:
+            # the text is read aloud by a speech synthesizer, which would read markdown and the like as it is
+            instructions = (instructions + ' ' if instructions else '') + (
+                'Your answers are read aloud by a speech synthesizer: answer briefly, in plain spoken sentences, '
+                'without markdown, lists, emoji or URLs.')
         if instructions:
             session['instructions'] = instructions
         return session
@@ -215,6 +236,8 @@ class RealtimeClient(object):
             self.play_start = None
             self.response_active = False
             self.dropped_item = None
+        if self.text_speaker is not None:
+            self.text_speaker.cancel()
         self._set_speaking(False)
         self.running = True
         session = self.session_config()
@@ -246,6 +269,8 @@ class RealtimeClient(object):
 
     def close(self):
         self.running = False
+        if self.text_speaker is not None:
+            self.text_speaker.stop()
         self.reconnect_ok = None  # a deliberate close must not trigger a reconnect
         if self.ws is not None:
             # Confirmed real incident: ws.close() can hang indefinitely (seen
@@ -392,6 +417,12 @@ class RealtimeClient(object):
 
     def _interrupt(self, event):
         "The user started to speak (barge-in): drop the rest of the answer and truncate it to what was played."
+        if self.text_speaker is not None:
+            # the text answer spoken by tts_say: stop it, and drop the rest of its text still to come
+            if self.text_speaker.cancel(self.response_id):
+                self.logger.info('realtime: interrupted the answer spoken by the speech synthesizer')
+                self._callback('interrupt')
+            return
         with self.play_lock:
             item = self.play_item
             played = self.played_bytes
@@ -472,6 +503,7 @@ class RealtimeClient(object):
             self._answer_turn(event.get('item_id'), '')
         elif t == 'response.created':
             self.response_active = True
+            self.response_id = event.get('response', {}).get('id')
         elif t == 'response.output_audio.delta':
             data = base64.b64decode(event.get('delta', ''))
             with self.play_lock:
@@ -485,15 +517,26 @@ class RealtimeClient(object):
                         self.speech_started_at = None
                 self.play_buffer.extend(data)
         elif t in ('response.output_audio_transcript.delta', 'response.output_text.delta'):
+            if t == 'response.output_text.delta' and self.text_speaker is not None:
+                if self.speech_started_at is not None:
+                    self.logger.info('realtime: first text {:.2f} s after the end of the turn'.format(
+                        time.monotonic() - self.speech_started_at))
+                    self.speech_started_at = None
+                self.text_speaker.delta(event.get('delta', ''), event.get('response_id'))
             self._callback('output_text_delta', event.get('delta', ''))
         elif t == 'response.output_audio_transcript.done':
             self.logger.debug('realtime: output_text: {}'.format(event.get('transcript', '')))
             self._callback('output_text', event.get('transcript', ''))
         elif t == 'response.output_text.done':
             self.logger.debug('realtime: output_text: {}'.format(event.get('text', '')))
+            if self.text_speaker is not None:
+                self.text_speaker.done(event.get('response_id'))
             self._callback('output_text', event.get('text', ''))
         elif t == 'response.done':
             self.response_active = False
+            if self.text_speaker is not None:
+                # e.g. cancelled before its text was done: nothing more of it is to come
+                self.text_speaker.done(event.get('response', {}).get('id'))
             status = event.get('response', {}).get('status')
             if status not in ('completed', 'cancelled'):
                 self.logger.warning('realtime: response {}: {}'.format(
@@ -502,6 +545,151 @@ class RealtimeClient(object):
             error = event.get('error', {})
             self.logger.error('realtime: {} {}'.format(error.get('code'), error.get('message')))
             self._callback('error', str(error.get('message')))
+
+
+# the text answer split into sentences for TextSpeaker
+SENTENCE_ENDS = u'。．！？!?\n'
+SENTENCE_PAUSES = u'、，,'
+OPENING_BRACKETS = u'「『（('
+CLOSING_BRACKETS = u'」』）)"\'”'
+MARKUP = u'*#`'  # of markdown, which the model may write and a speech synthesizer would read
+
+
+def split_sentences(text, max_chars=0):
+    """(the complete sentences of text, the rest): a sentence ends at 。！？ (and the closing brackets after
+    them) out of 「」, a newline, or a period before a space; past max_chars characters (0: never), also at a
+    comma. The characters of markdown are removed from the sentences."""
+    sentences = []
+    start = i = 0
+    depth = 0  # of the brackets open: no sentence ends within 「...」, but at a newline
+    while i < len(text):
+        c = text[i]
+        if c in OPENING_BRACKETS:
+            depth += 1
+        elif c in CLOSING_BRACKETS and depth > 0:
+            depth -= 1
+        end = c == '\n' or (depth == 0 and (
+            c in SENTENCE_ENDS or (c == '.' and i + 1 < len(text) and text[i + 1].isspace())))
+        pause = max_chars > 0 and depth == 0 and c in SENTENCE_PAUSES and i + 1 - start >= max_chars
+        if end or pause:
+            j = i + 1
+            while j < len(text) and (text[j] in SENTENCE_ENDS or text[j] in CLOSING_BRACKETS):
+                j += 1
+            depth = 0
+            sentence = ''.join(ch for ch in text[start:j] if ch not in MARKUP).strip()
+            if sentence:
+                sentences.append(sentence)
+            start = i = j
+        else:
+            i += 1
+    return sentences, text[start:]
+
+
+class TextSpeaker(object):
+    """The text answer of the Realtime API (output_modalities text) spoken by
+    another speech synthesizer, e.g. VOICEVOX by its action of sound_play's
+    SoundRequest: the text is streamed (delta()) and spoken a sentence at a
+    time as soon as each one is complete, by say(text, cancelled), called one
+    after another in a thread of its own (run()), which returns when the
+    sentence is spoken, or soon after cancelled() becomes true. done() ends
+    the text of a response and speaks what is left of it. set_speaking(bool)
+    is true from the first text of the answer until its last sentence is
+    spoken, as the audio of the API sets RealtimeClient.speaking. cancel()
+    stops the sentence being spoken and drops the rest of the answer, and the
+    text of the response still to come (by its response_id). No ROS
+    dependency: the ROS1/ROS2 wiring gives say()."""
+
+    def __init__(self, say, set_speaking, logger, max_chars=40):
+        self.say = say
+        self.set_speaking = set_speaking
+        self.logger = logger
+        self.max_chars = max_chars
+        self.cond = threading.Condition()
+        self.queue = collections.deque()
+        self.buffer = ''
+        self.response_id = None  # of the text being spoken
+        self.dropped = collections.deque(maxlen=8)  # the response_id of the answers cancelled
+        self.response_done = True  # the whole text of the answer was received
+        self.generation = 0  # counts the cancels, so that the sentence being spoken knows it was cancelled
+        self.saying = False
+        self.speaking = False
+        self.running = True
+
+    def _set_speaking(self, speaking):
+        if speaking != self.speaking:
+            self.speaking = speaking
+            self.set_speaking(speaking)
+
+    def _enqueue(self, sentences):
+        for s in sentences:
+            self.logger.debug('realtime: tts: {}'.format(s))
+            self.queue.append(s)
+        self.cond.notify_all()
+
+    def delta(self, text, response_id=None):
+        "A part of the text of the answer response_id."
+        with self.cond:
+            if not text or (response_id is not None and response_id in self.dropped):
+                return
+            self.response_id = response_id
+            self.response_done = False
+            self._set_speaking(True)
+            sentences, self.buffer = split_sentences(self.buffer + text, self.max_chars)
+            self._enqueue(sentences)
+
+    def done(self, response_id=None):
+        "The text of the answer response_id is all received: speak what is left of it."
+        with self.cond:
+            if response_id is not None and (response_id in self.dropped or response_id != self.response_id):
+                return
+            rest = ''.join(ch for ch in self.buffer if ch not in MARKUP).strip()
+            self.buffer = ''
+            self._enqueue([rest] if rest else [])
+            self.response_done = True
+
+    def cancel(self, response_id=None):
+        """Stop the answer being spoken, drop the rest of it, and the text of response_id (the response being
+        generated) still to come: True when something was being spoken or still to be spoken."""
+        with self.cond:
+            busy = self.speaking or bool(self.queue) or self.saying
+            for r in (self.response_id, response_id):
+                if r is not None and r not in self.dropped:
+                    self.dropped.append(r)
+            if busy:
+                self.logger.debug('realtime: tts: cancelled, {} sentences dropped'.format(len(self.queue)))
+            self.generation += 1
+            self.queue.clear()
+            self.buffer = ''
+            self.response_done = True
+            self._set_speaking(False)
+            self.cond.notify_all()
+            return busy
+
+    def stop(self):
+        with self.cond:
+            self.running = False
+            self.generation += 1
+            self.cond.notify_all()
+
+    def run(self):
+        while True:
+            with self.cond:
+                while self.running and not self.queue:
+                    if self.response_done:
+                        self._set_speaking(False)
+                    self.cond.wait()
+                if not self.running:
+                    return
+                text = self.queue.popleft()
+                generation = self.generation
+                self.saying = True
+            try:
+                self.say(text, lambda: self.generation != generation or not self.running)
+            except Exception as e:
+                self.logger.error('realtime: tts: failed to say {}: {}'.format(text, e))
+            finally:
+                with self.cond:
+                    self.saying = False
 
 
 class SpeechRelay:

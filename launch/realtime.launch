@@ -2,7 +2,8 @@
   <!-- A spoken conversation by the OpenAI Realtime API (realtime_node.py): the
        microphone (audio_capture, a ReSpeaker by respeaker_ros, or another source) to the model,
        or a speech recognizer (ros_speech_recognition, or another one) hearing it and its text
-       to the model, and the answer to the speaker (audio_play); see README.md. -->
+       to the model, and the answer to the speaker (audio_play), in the voice of the Realtime API, or read
+       aloud by VOICEVOX (speech_synthesis:=voicevox); see README.md. -->
   <!-- the Realtime API -->
   <arg name="key" default="$(optenv OPENAI_API_KEY)" />
   <arg name="model" default="gpt-realtime-2.1" />
@@ -10,7 +11,7 @@
   <arg name="voice" default="marin" />
   <arg name="instructions" default="" />
   <arg name="language" default="" doc="ISO-639-1 language of the user (e.g. ja) for the transcription, or empty to detect it; with no instructions, the model is also asked to answer in it" />
-  <arg name="output_modality" default="audio" doc="audio (speech and its transcript) or text" />
+  <arg name="output_modality" default="audio" doc="audio (speech and its transcript) or text (text with speech_synthesis voicevox)" />
   <arg name="transcription_model" default="gpt-4o-mini-transcribe" doc="the transcription of the user (input_transcript), or empty for none" />
   <arg name="turn_detection" default="server_vad" doc="server_vad or semantic_vad (turns and barge-in detected by the API)" />
   <arg name="playback_lead" default="0.2" doc="seconds of the answer published ahead of its playback, which a barge-in cannot drop" />
@@ -39,6 +40,14 @@
   <arg name="recognition_language" default="ja-JP" doc="speech_recognition: the language of ros_speech_recognition (BCP-47, e.g. ja-JP)" />
   <arg name="google_cloud_credentials_json" default="" doc="speech_recognition: the credentials of Google Cloud of GoogleCloud(Stream), or empty for GOOGLE_APPLICATION_CREDENTIALS" />
   <arg name="self_cancellation" default="false" doc="speech_recognition: ros_speech_recognition does not hear while the answer is spoken (ROS1: ~tts_topic_names of audio_play_topic, jsk_3rdparty#586), so that it does not recognize the answer itself; it also stops barge_in" />
+  <!-- the speech synthesis of the answer -->
+  <arg name="speech_synthesis" default="realtime" doc="realtime: the answer in the voice of the Realtime API; voicevox: its text read aloud by VOICEVOX (jsk_3rdparty, not a dependency of openai_ros) a sentence at a time, played by audio_play" />
+  <arg name="voicevox_default_speaker" default="$(optenv VOICEVOX_DEFAULT_SPEAKER_ID 2)" doc="speech_synthesis voicevox: the speaker of VOICEVOX (default_speaker of voicevox_texttospeech.launch), an id, e.g. 3 for ずんだもん (list_speakers.py of voicevox)" />
+  <arg name="voicevox_use_docker" default="true" doc="speech_synthesis voicevox: the engine of VOICEVOX in its official Docker image, started by the launch file (use_docker of voicevox_texttospeech.launch); false: the engine built into the voicevox package" />
+  <arg name="voicevox_use_gpu" default="false" doc="speech_synthesis voicevox: the GPU image of the Docker engine (use_gpu of voicevox_texttospeech.launch, needs the NVIDIA Container Toolkit)" />
+  <arg name="voicevox_remote_only" default="false" doc="speech_synthesis voicevox: no engine of VOICEVOX is started (not even with voicevox_use_docker), the one at voicevox_host:voicevox_port is used, e.g. on another machine" />
+  <arg name="voicevox_host" default="$(optenv VOICEVOX_TEXTTOSPEECH_URL localhost)" />
+  <arg name="voicevox_port" default="$(optenv VOICEVOX_TEXTTOSPEECH_PORT 50021)" />
   <!-- the speaker -->
   <arg name="launch_audio_play" default="true" />
   <arg name="audio_play_topic" default="/audio_play/audio" doc="the audio of the answer (audio_common_msgs/AudioData, 24 kHz S16LE mono), played by audio_play, or by another player given here" />
@@ -51,6 +60,11 @@
   <arg name="input_audio_resolved" value="$(arg audio_capture_topic)" unless="$(arg text_input)" />
   <arg name="speech_recognition_topic_resolved" value="$(arg speech_to_text_topic)" if="$(arg text_input)" />
   <arg name="speech_recognition_topic_resolved" value="" unless="$(arg text_input)" />
+  <arg name="voicevox" value="$(eval speech_synthesis == 'voicevox')" />
+  <arg name="tts_action_resolved" value="/voicevox/robotsound_jp" if="$(arg voicevox)" />
+  <arg name="tts_action_resolved" value="" unless="$(arg voicevox)" />
+  <arg name="output_modality_resolved" value="text" if="$(arg voicevox)" />
+  <arg name="output_modality_resolved" value="$(arg output_modality)" unless="$(arg voicevox)" />
 
   <node name="audio_devices" pkg="openai_ros" type="audio_devices.py" output="screen" if="$(arg list_audio_devices)"
         args="--capture=$(arg capture_device) --play=$(arg play_device)" />
@@ -86,8 +100,8 @@
     <arg name="language" value="$(arg recognition_language)" />
     <arg name="google_cloud_credentials_json" value="$(arg google_cloud_credentials_json)" />
     <arg name="self_cancellation" value="$(arg self_cancellation)" />
-    <!-- no sound_play: the answer is the audio of the Realtime API -->
-    <arg name="tts_action_names" value="[]" />
+    <!-- no sound_play: the answer is the audio of the Realtime API, or the action of VOICEVOX -->
+    <arg name="tts_action_names" value="$(eval &quot;['/voicevox/robotsound_jp']&quot; if voicevox else '[]')" />
   </include>
   <!-- self_cancellation by the audio of the answer (~tts_topic_names, jsk_3rdparty#586) -->
   <rosparam param="speech_recognition/tts_topic_names" subst_value="true"
@@ -104,7 +118,8 @@
     <param name="voice" value="$(arg voice)" />
     <param name="instructions" value="$(arg instructions)" />
     <param name="language" value="$(arg language)" />
-    <param name="output_modality" value="$(arg output_modality)" />
+    <param name="output_modality" value="$(arg output_modality_resolved)" />
+    <param name="tts_action" value="$(arg tts_action_resolved)" />
     <param name="transcription_model" value="$(arg transcription_model)" />
     <param name="turn_detection" value="$(arg turn_detection)" />
     <param name="playback_lead" value="$(arg playback_lead)" />
@@ -119,7 +134,25 @@
     <remap from="~output_audio" to="$(arg audio_play_topic)" />
   </node>
 
-  <!-- the answer: 24 kHz S16LE mono, as ~output_audio_info says -->
+  <!-- VOICEVOX reads the text answer aloud (by its action, /voicevox/robotsound_jp), its audio (24 kHz) on
+       audio_play_topic; in a namespace, so that its other topics are not those of the microphone -->
+  <group ns="voicevox" if="$(arg voicevox)">
+    <remap from="audio" to="$(arg audio_play_topic)" />
+    <include file="$(find voicevox)/launch/voicevox_texttospeech.launch">
+      <arg name="output_type" value="audio" />
+      <arg name="sample_rate" value="24000" />
+      <arg name="default_speaker" value="$(arg voicevox_default_speaker)" />
+      <!-- not docker_only, which starts no voicevox_audio, the action and the audio; with output_type audio, no
+           sound_play is started anyway -->
+      <arg name="use_docker" value="$(eval voicevox_use_docker and not voicevox_remote_only)" />
+      <arg name="use_gpu" value="$(arg voicevox_use_gpu)" />
+      <arg name="remote_only" value="$(arg voicevox_remote_only)" />
+      <arg name="host" value="$(arg voicevox_host)" />
+      <arg name="port" value="$(arg voicevox_port)" />
+    </include>
+  </group>
+
+  <!-- the answer: 24 kHz S16LE mono, as ~output_audio_info says (and of VOICEVOX) -->
   <node name="audio_play" pkg="audio_play" type="audio_play" output="screen" if="$(arg launch_audio_play)">
     <remap from="audio" to="$(arg audio_play_topic)" />
     <param name="format" value="wave" />
