@@ -1,7 +1,7 @@
 <launch>
   <!-- realtime_node.py with ~tts_action (~output_modality text, the text answer read aloud by an action of
        sound_play's SoundRequest) and ~speech_recognition_topic against mock_realtime_server.py (no network, no
-       key), as realtime.launch voice_synthesis:=voicevox speech_recognition:=true without ros_speech_recognition,
+       key), as realtime.launch speech_synthesis:=voicevox speech_recognition:=topic without ros_speech_recognition,
        whose results the check publishes, nor voicevox, whose action the check fakes -->
   <arg name="port" default="28769" />
   <arg name="log" default="/tmp/openai_ros_test_realtime_tts_ros1.log" />

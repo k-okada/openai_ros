@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The check of ~tts_action of realtime_node.py (~output_modality text, the
 text answer read aloud by an action of sound_play's SoundRequest, as
-realtime.launch voice_synthesis:=voicevox does) with
+realtime.launch speech_synthesis:=voicevox does) with
 ~speech_recognition_topic against mock_realtime_server.py (answering ANSWER
 in text), for ROS1 (test_realtime_tts.test) and ROS2
 (test_realtime_tts_launch_test.py): serves a fake action of the speech

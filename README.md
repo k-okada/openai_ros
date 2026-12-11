@@ -353,7 +353,7 @@ ros2 launch openai_ros realtime.launch.xml language:=ja
 microphone:=audio_capture (default) --+
 microphone:=respeaker                 +--> audio_capture_topic --> realtime_node.py --> audio_play_topic --> audio_play
 microphone:=none (another source)   --+         |                       ^
-                                                +--> ros_speech_recognition (speech_recognition:=true)
+                                                +--> ros_speech_recognition (speech_recognition:=ros_speech_recognition)
                                                        --> /speech_to_text (its text) --+
 ```
 
@@ -362,13 +362,14 @@ microphone:=none (another source)   --+         |                       ^
 | (default) | `audio_capture` of [audio_common](https://github.com/ros-drivers/audio_common) (`capture_device`) | the Realtime API |
 | `microphone:=respeaker` | a ReSpeaker Mic Array v2.0, its echo cancelled ([below](#the-echo-of-the-answer)) | the Realtime API |
 | `microphone:=none audio_capture_topic:=/your/audio` | another source of `audio_common_msgs/AudioData` | the Realtime API |
-| `speech_recognition:=true` (with any `microphone`) | as above | [ros_speech_recognition](https://github.com/jsk-ros-pkg/jsk_3rdparty/tree/master/ros_speech_recognition), its text to the Realtime API, which only answers ([below](#with-ros_speech_recognition)) |
-| `use_audio_input:=false` (`microphone:=none` if not needed) | as above | another recognizer on `speech_to_text_topic` (e.g. that of aibo-sdk) |
+| `speech_recognition:=ros_speech_recognition` (with any `microphone`) | as above | [ros_speech_recognition](https://github.com/jsk-ros-pkg/jsk_3rdparty/tree/master/ros_speech_recognition), its text to the Realtime API, which only answers ([below](#with-ros_speech_recognition)) |
+| `speech_recognition:=topic` (`microphone:=none` if not needed) | as above | another recognizer on `speech_to_text_topic` (e.g. that of aibo-sdk) |
 
 The answer is played by `audio_play` (`play_device`); `launch_audio_play:=false audio_play_topic:=...` for another
 player. It is in the voice of the Realtime API, or, with `speech_synthesis:=voicevox`, read aloud by VOICEVOX
 ([below](#with-voicevox)). respeaker_ros and ros_speech_recognition (jsk_3rdparty) are not dependencies of
-openai_ros: install them, or build jsk_3rdparty, to use `microphone:=respeaker` or `speech_recognition:=true`.
+openai_ros: install them, or build jsk_3rdparty, to use `microphone:=respeaker` or
+`speech_recognition:=ros_speech_recognition`.
 
 #### Launch arguments
 
@@ -380,9 +381,8 @@ openai_ros: install them, or build jsk_3rdparty, to use `microphone:=respeaker` 
 | `capture_device` | | the microphone of `audio_capture`, e.g. `plughw:1,0` ([audio devices](#audio-devices)) |
 | `sample_rate`, `channels` | `16000`, `1` | of the microphone |
 | `agc`, `echo_suppression`, `gamma_e`, `gamma_etail`, `gamma_enl` | `true`, `true`, `1.0`, `1.0`, `1.0` | the echo cancellation of the ReSpeaker ([below](#the-echo-of-the-answer)) |
-| `speech_recognition` | `false` | `true`: ros_speech_recognition hears the microphone |
+| `speech_recognition` | `realtime` | who hears the user: `realtime` (the Realtime API), `ros_speech_recognition`, or `topic` (another recognizer on `speech_to_text_topic`); `true` and `false` are taken as `ros_speech_recognition` and `realtime` |
 | `engine`, `recognition_language`, `google_cloud_credentials_json`, `self_cancellation` | `GoogleCloudStream`, `ja-JP`, , `false` | of ros_speech_recognition |
-| `use_audio_input` | `true` | `false`: the text of another recognizer instead of the audio |
 | `speech_to_text_topic` | `/speech_to_text` | the text of the recognizer (`speech_recognition_msgs/SpeechRecognitionCandidates`), and its `/interim` for the barge-in |
 | `speech_synthesis` | `realtime` | `realtime`: the answer in the voice of the Realtime API; `voicevox`: its text read aloud by VOICEVOX ([below](#with-voicevox)) |
 | `voicevox_default_speaker`, `voicevox_use_docker`, `voicevox_use_gpu`, `voicevox_remote_only`, `voicevox_host`, `voicevox_port` | | of VOICEVOX ([below](#with-voicevox)) |
@@ -465,11 +465,12 @@ stops at once (`realtime: interrupted after 600 ms of the answer`) and a turn of
 
 #### With ros_speech_recognition
 
-`speech_recognition:=true` runs ros_speech_recognition (e.g. Google Cloud Speech-to-Text streaming) on the
-microphone, and its text (`/speech_to_text`) is a text turn of `realtime_node.py`, whose own audio input is unused:
+`speech_recognition:=ros_speech_recognition` runs ros_speech_recognition (e.g. Google Cloud Speech-to-Text
+streaming) on the microphone, and its text (`/speech_to_text`) is a text turn of `realtime_node.py`, whose own audio
+input is unused:
 
 ```
-roslaunch openai_ros realtime.launch speech_recognition:=true language:=ja google_cloud_credentials_json:=/path/to/credentials.json
+roslaunch openai_ros realtime.launch speech_recognition:=ros_speech_recognition language:=ja google_cloud_credentials_json:=/path/to/credentials.json
 ```
 
 - Barge-in: the first interim text (`/speech_to_text/interim`, `GoogleCloudStream` only) while the answer is played
@@ -493,7 +494,7 @@ of openai_ros), a sentence at a time, instead of the voice of the Realtime API. 
 ```
 roslaunch openai_ros realtime.launch speech_synthesis:=voicevox language:=ja
 roslaunch openai_ros realtime.launch speech_synthesis:=voicevox voicevox_default_speaker:=3  # ずんだもん
-roslaunch openai_ros realtime.launch speech_synthesis:=voicevox speech_recognition:=true google_cloud_credentials_json:=/path/to/credentials.json
+roslaunch openai_ros realtime.launch speech_synthesis:=voicevox speech_recognition:=ros_speech_recognition google_cloud_credentials_json:=/path/to/credentials.json
 ```
 
 | Argument | Default | |

@@ -33,13 +33,13 @@
   <arg name="gamma_etail" default="1.0" doc="microphone respeaker: over-subtraction of the tail of the echo (GAMMA_ETAIL, 0.0..3.0)" />
   <arg name="gamma_enl" default="1.0" doc="microphone respeaker: over-subtraction of the non-linear echo (GAMMA_ENL, 0.0..5.0)" />
   <!-- a speech recognizer instead of the audio input -->
-  <arg name="speech_recognition" default="false" doc="true: ros_speech_recognition (jsk_3rdparty, not a dependency of openai_ros) hears the microphone, and its text is a text turn of the Realtime API, which only answers" />
-  <arg name="use_audio_input" default="true" doc="false: the text of another speech recognizer (speech_to_text_topic) is a text turn, instead of the audio of the microphone (as speech_recognition true does with ros_speech_recognition)" />
+  <arg name="speech_recognition" default="realtime" doc="who hears the user: realtime (the Realtime API, by its audio input), ros_speech_recognition (ros_speech_recognition of jsk_3rdparty, not a dependency of openai_ros, hears the microphone, and its text is a text turn of the Realtime API, which only answers), or topic (the text of another speech recognizer on speech_to_text_topic, e.g. that of aibo-sdk); true and false are taken as ros_speech_recognition and realtime" />
+  <arg name="use_audio_input" default="true" doc="deprecated: false is taken as speech_recognition topic" />
   <arg name="speech_to_text_topic" default="/speech_to_text" doc="speech_recognition_msgs/SpeechRecognitionCandidates of the speech recognizer (ros_speech_recognition and the speech recognition of aibo-sdk publish /speech_to_text), and its /interim (std_msgs/String) for barge_in" />
-  <arg name="engine" default="GoogleCloudStream" doc="speech_recognition: the engine of ros_speech_recognition: GoogleCloudStream (interim results, needed for the barge-in), GoogleCloud, Google, ..." />
-  <arg name="recognition_language" default="ja-JP" doc="speech_recognition: the language of ros_speech_recognition (BCP-47, e.g. ja-JP)" />
-  <arg name="google_cloud_credentials_json" default="" doc="speech_recognition: the credentials of Google Cloud of GoogleCloud(Stream), or empty for GOOGLE_APPLICATION_CREDENTIALS" />
-  <arg name="self_cancellation" default="false" doc="speech_recognition: ros_speech_recognition does not hear while the answer is spoken (ROS1: ~tts_topic_names of audio_play_topic, jsk_3rdparty#586), so that it does not recognize the answer itself; it also stops barge_in" />
+  <arg name="engine" default="GoogleCloudStream" doc="speech_recognition ros_speech_recognition: the engine of ros_speech_recognition: GoogleCloudStream (interim results, needed for the barge-in), GoogleCloud, Google, ..." />
+  <arg name="recognition_language" default="ja-JP" doc="speech_recognition ros_speech_recognition: the language of ros_speech_recognition (BCP-47, e.g. ja-JP)" />
+  <arg name="google_cloud_credentials_json" default="" doc="speech_recognition ros_speech_recognition: the credentials of Google Cloud of GoogleCloud(Stream), or empty for GOOGLE_APPLICATION_CREDENTIALS" />
+  <arg name="self_cancellation" default="false" doc="speech_recognition ros_speech_recognition: it does not hear while the answer is spoken (ROS1: ~tts_topic_names of audio_play_topic, jsk_3rdparty#586), so that it does not recognize the answer itself; it also stops barge_in" />
   <!-- the speech synthesis of the answer -->
   <arg name="speech_synthesis" default="realtime" doc="realtime: the answer in the voice of the Realtime API; voicevox: its text read aloud by VOICEVOX (jsk_3rdparty, not a dependency of openai_ros) a sentence at a time, played by audio_play" />
   <arg name="voicevox_default_speaker" default="$(optenv VOICEVOX_DEFAULT_SPEAKER_ID 2)" doc="speech_synthesis voicevox: the speaker of VOICEVOX (default_speaker of voicevox_texttospeech.launch), an id, e.g. 3 for ずんだもん (list_speakers.py of voicevox)" />
@@ -55,7 +55,8 @@
   <arg name="list_audio_devices" default="true" doc="print the audio devices of this computer at the start, and warn about capture_device and play_device" />
   <arg name="log_level" default="info" doc="debug for the transcripts of the user and the answers in the log (input_transcript, output_text), and the data on the topics, or info, warn, ..." />
 
-  <arg name="text_input" value="$(eval not use_audio_input or speech_recognition)" />
+  <arg name="use_ros_speech_recognition" value="$(eval str(speech_recognition).lower() in ('ros_speech_recognition', 'true'))" />
+  <arg name="text_input" value="$(eval str(speech_recognition).lower() not in ('realtime', 'false') or not use_audio_input)" />
   <arg name="input_audio_resolved" value="/realtime/unused_input_audio" if="$(arg text_input)" />
   <arg name="input_audio_resolved" value="$(arg audio_capture_topic)" unless="$(arg text_input)" />
   <arg name="speech_recognition_topic_resolved" value="$(arg speech_to_text_topic)" if="$(arg text_input)" />
@@ -92,7 +93,7 @@
   </node>
 
   <!-- ros_speech_recognition hears the microphone -->
-  <include if="$(arg speech_recognition)" file="$(find ros_speech_recognition)/launch/speech_recognition.launch">
+  <include if="$(arg use_ros_speech_recognition)" file="$(find ros_speech_recognition)/launch/speech_recognition.launch">
     <arg name="launch_sound_play" value="false" />
     <arg name="launch_audio_capture" value="false" />
     <arg name="audio_topic" value="$(arg audio_capture_topic)" />
@@ -105,7 +106,7 @@
   </include>
   <!-- self_cancellation by the audio of the answer (~tts_topic_names, jsk_3rdparty#586) -->
   <rosparam param="speech_recognition/tts_topic_names" subst_value="true"
-            if="$(eval speech_recognition and self_cancellation)">[$(arg audio_play_topic)]</rosparam>
+            if="$(eval use_ros_speech_recognition and self_cancellation)">[$(arg audio_play_topic)]</rosparam>
 
   <node name="realtime" pkg="openai_ros" type="realtime_node.py" output="screen">
     <param name="log_level" value="$(arg log_level)" />
