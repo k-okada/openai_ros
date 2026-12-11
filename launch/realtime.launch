@@ -55,6 +55,10 @@
   <arg name="list_audio_devices" default="true" doc="print the audio devices of this computer at the start, and warn about capture_device and play_device" />
   <arg name="log_level" default="info" doc="debug for the transcripts of the user and the answers in the log (input_transcript, output_text), and the data on the topics, or info, warn, ..." />
 
+  <!-- stop at an unknown value of an argument of choices, e.g. a typo, which would otherwise run something else -->
+  <arg name="check_speech_recognition" value="$(eval '' if str(speech_recognition).lower() in ('realtime', 'ros_speech_recognition', 'topic', 'true', 'false') else _ERROR_unknown_speech_recognition_must_be_realtime_ros_speech_recognition_or_topic)" />
+  <arg name="check_speech_synthesis" value="$(eval '' if speech_synthesis in ('realtime', 'voicevox') else _ERROR_unknown_speech_synthesis_must_be_realtime_or_voicevox)" />
+  <arg name="check_microphone" value="$(eval '' if microphone in ('audio_capture', 'respeaker', 'none') else _ERROR_unknown_microphone_must_be_audio_capture_respeaker_or_none)" />
   <arg name="use_ros_speech_recognition" value="$(eval str(speech_recognition).lower() in ('ros_speech_recognition', 'true'))" />
   <arg name="text_input" value="$(eval str(speech_recognition).lower() not in ('realtime', 'false') or not use_audio_input)" />
   <arg name="input_audio_resolved" value="/realtime/unused_input_audio" if="$(arg text_input)" />
