@@ -24,6 +24,19 @@
   <exec_depend condition="$ROS_VERSION == 1">message_runtime</exec_depend>
   <exec_depend condition="$ROS_VERSION == 2">rosidl_default_runtime</exec_depend>
   <exec_depend>std_msgs</exec_depend>
+  <!-- realtime_node.py: the audio of the microphone and of the answer, and
+       launch/realtime.launch(.xml)'s optional audio_capture / audio_play -->
+  <exec_depend>audio_common_msgs</exec_depend>
+  <!-- realtime_node.py's optional speech_recognition_topic (SpeechRelay in realtime_impl.py): the
+       recognition of a speech recognizer, e.g. ros_speech_recognition -->
+  <exec_depend>speech_recognition_msgs</exec_depend>
+  <exec_depend>audio_capture</exec_depend>
+  <exec_depend>audio_play</exec_depend>
+
+  <test_depend condition="$ROS_VERSION == 1">rostest</test_depend>
+  <test_depend condition="$ROS_VERSION == 2">launch_testing_ament_cmake</test_depend>
+  <test_depend condition="$ROS_VERSION == 2">launch_testing_ros</test_depend>
+  <test_depend condition="$ROS_VERSION == 2">ament_index_python</test_depend>
 
   <member_of_group>rosidl_interface_packages</member_of_group>
 

@@ -1,0 +1,170 @@
+<launch>
+  <!-- ROS2 version of ./realtime.launch. A spoken conversation by the OpenAI Realtime API (realtime_node.py): the
+       microphone (audio_capture, a ReSpeaker by respeaker_ros, or another source) to the model,
+       or a speech recognizer (ros_speech_recognition, or another one) hearing it and its text
+       to the model, and the answer to the speaker (audio_play), in the voice of the Realtime API, or read
+       aloud by VOICEVOX (speech_synthesis:=voicevox); see README.md. -->
+  <!-- the Realtime API -->
+  <arg name="key" default="$(env OPENAI_API_KEY '')" />
+  <arg name="model" default="gpt-realtime-2.1" />
+  <arg name="url" default="wss://api.openai.com/v1/realtime" />
+  <arg name="voice" default="marin" />
+  <arg name="instructions" default="" />
+  <arg name="language" default="" description="ISO-639-1 language of the user (e.g. ja) for the transcription, or empty to detect it; with no instructions, the model is also asked to answer in it" />
+  <arg name="output_modality" default="audio" description="audio (speech and its transcript) or text (text with speech_synthesis voicevox)" />
+  <arg name="transcription_model" default="gpt-4o-mini-transcribe" description="the transcription of the user (input_transcript), or empty for none" />
+  <arg name="turn_detection" default="server_vad" description="server_vad or semantic_vad (turns and barge-in detected by the API)" />
+  <arg name="playback_lead" default="0.2" description="seconds of the answer published ahead of its playback, which a barge-in cannot drop" />
+  <arg name="silence_warning" default="10.0" description="warn when the input audio is silent, or does not come, this long (seconds, 0.0 not to)" />
+  <arg name="vad_threshold" default="0.5" description="how loud a turn must be for the server VAD (0..1), e.g. 0.7-0.8 not to take the echo of the answer or the people around for a turn" />
+  <arg name="noise_reduction" default="far_field" description="noise reduction of the input audio: far_field (a microphone of a robot or a laptop), near_field (a headset), or empty" />
+  <arg name="ignore_blank" default="false" description="true: answer and barge in only on a turn whose transcript is not blank (not on noise or the echo of the answer), at the cost of waiting for the transcript" />
+  <arg name="barge_in" default="true" description="the user speaking during the answer stops it; false: with the audio input, the microphone is sent as silence while the answer is played (the echo of the answer is never heard, nor the user during it), with a speech recognizer, its interim results do not stop it" />
+  <arg name="echo_tail" default="0.5" description="seconds after the answer during which barge_in false still silences the microphone (the echo of the room)" />
+  <!-- the microphone -->
+  <arg name="microphone" default="audio_capture" description="the microphone: audio_capture (capture_device), respeaker (the echo-cancelled audio of a ReSpeaker Mic Array v2.0 by respeaker_ros, which opens it itself: set the profile of its card of PipeWire / PulseAudio to output only), or none (another source of audio_capture_topic)" />
+  <arg name="audio_capture_topic" default="/audio_capture/audio" description="the audio of the microphone (audio_common_msgs/AudioData, wave S16LE)" />
+  <arg name="capture_device" default="" description="the microphone of audio_capture, e.g. plughw:1,0 (arecord -l; plughw converts the rate and the format, hw does not)" />
+  <arg name="sample_rate" default="16000" />
+  <arg name="channels" default="1" />
+  <arg name="agc" default="true" description="microphone respeaker: its automatic gain control (AGCONOFF); false not to amplify the residual echo" />
+  <arg name="echo_suppression" default="true" description="microphone respeaker: its echo suppression (ECHOONOFF)" />
+  <arg name="gamma_e" default="1.0" description="microphone respeaker: over-subtraction of the echo, its direct and early components (GAMMA_E, 0.0..3.0), e.g. 2.0 for more" />
+  <arg name="gamma_etail" default="1.0" description="microphone respeaker: over-subtraction of the tail of the echo (GAMMA_ETAIL, 0.0..3.0)" />
+  <arg name="gamma_enl" default="1.0" description="microphone respeaker: over-subtraction of the non-linear echo (GAMMA_ENL, 0.0..5.0)" />
+  <!-- a speech recognizer instead of the audio input -->
+  <arg name="speech_recognition" default="realtime" description="who hears the user: realtime (the Realtime API, by its audio input), ros_speech_recognition (ros_speech_recognition of jsk_3rdparty, not a dependency of openai_ros, hears the microphone, and its text is a text turn of the Realtime API, which only answers), or topic (the text of another speech recognizer on speech_to_text_topic, e.g. that of aibo-sdk); true and false are taken as ros_speech_recognition and realtime" />
+  <arg name="use_audio_input" default="true" description="deprecated: false is taken as speech_recognition topic" />
+  <arg name="speech_to_text_topic" default="/speech_to_text" description="speech_recognition_msgs/SpeechRecognitionCandidates of the speech recognizer (ros_speech_recognition and the speech recognition of aibo-sdk publish /speech_to_text), and its /interim (std_msgs/String) for barge_in" />
+  <arg name="engine" default="GoogleCloudStream" description="speech_recognition ros_speech_recognition: the engine of ros_speech_recognition: GoogleCloudStream (interim results, needed for the barge-in), GoogleCloud, Google, ..." />
+  <arg name="recognition_language" default="ja-JP" description="speech_recognition ros_speech_recognition: the language of ros_speech_recognition (BCP-47, e.g. ja-JP)" />
+  <arg name="google_cloud_credentials_json" default="" description="speech_recognition ros_speech_recognition: the credentials of Google Cloud of GoogleCloud(Stream), or empty for GOOGLE_APPLICATION_CREDENTIALS" />
+  <arg name="self_cancellation" default="false" description="speech_recognition ros_speech_recognition: it does not hear while the answer is spoken (ROS1: ~tts_topic_names of audio_play_topic, jsk_3rdparty#586), so that it does not recognize the answer itself; it also stops barge_in" />
+  <!-- the speech synthesis of the answer -->
+  <arg name="speech_synthesis" default="realtime" description="realtime: the answer in the voice of the Realtime API; voicevox: its text read aloud by VOICEVOX (jsk_3rdparty, not a dependency of openai_ros) a sentence at a time, played by audio_play" />
+  <arg name="voicevox_default_speaker" default="$(env VOICEVOX_DEFAULT_SPEAKER_ID 2)" description="speech_synthesis voicevox: the speaker of VOICEVOX (default_speaker of voicevox_texttospeech.launch.xml), an id, e.g. 3 for ずんだもん (list_speakers.py of voicevox)" />
+  <arg name="voicevox_use_docker" default="true" description="speech_synthesis voicevox: the engine of VOICEVOX in its official Docker image, started by the launch file (use_docker of voicevox_texttospeech.launch.xml); false: the engine built into the voicevox package" />
+  <arg name="voicevox_use_gpu" default="false" description="speech_synthesis voicevox: the GPU image of the Docker engine (use_gpu of voicevox_texttospeech.launch.xml, needs the NVIDIA Container Toolkit)" />
+  <arg name="voicevox_remote_only" default="false" description="speech_synthesis voicevox: no engine of VOICEVOX is started (not even with voicevox_use_docker), the one at voicevox_host:voicevox_port is used, e.g. on another machine" />
+  <arg name="voicevox_host" default="$(env VOICEVOX_TEXTTOSPEECH_URL localhost)" />
+  <arg name="voicevox_port" default="$(env VOICEVOX_TEXTTOSPEECH_PORT 50021)" />
+  <!-- the speaker -->
+  <arg name="launch_audio_play" default="true" />
+  <arg name="audio_play_topic" default="/audio_play/audio" description="the audio of the answer (audio_common_msgs/AudioData, 24 kHz S16LE mono), played by audio_play, or by another player given here" />
+  <arg name="play_device" default="" description="the speaker of audio_play, e.g. plughw:0,0 (aplay -l; plughw converts the rate and the format, hw does not); with microphone respeaker, the ReSpeaker, the reference of its echo cancellation (empty: the default of PipeWire / PulseAudio set to it)" />
+  <arg name="list_audio_devices" default="true" description="print the audio devices of this computer at the start, and warn about capture_device and play_device" />
+  <arg name="log_level" default="info" description="debug for the transcripts of the user and the answers in the log (input_transcript, output_text), and the data on the topics, or info, warn, ..." />
+
+  <!-- stop at an unknown value of an argument of choices, e.g. a typo, which would otherwise run something else -->
+  <let name="check_speech_recognition" value="$(eval &quot;'' if '$(var speech_recognition)'.lower() in ('realtime', 'ros_speech_recognition', 'topic', 'true', 'false') else _ERROR_unknown_speech_recognition_must_be_realtime_ros_speech_recognition_or_topic&quot;)" />
+  <let name="check_speech_synthesis" value="$(eval &quot;'' if '$(var speech_synthesis)' in ('realtime', 'voicevox') else _ERROR_unknown_speech_synthesis_must_be_realtime_or_voicevox&quot;)" />
+  <let name="check_microphone" value="$(eval &quot;'' if '$(var microphone)' in ('audio_capture', 'respeaker', 'none') else _ERROR_unknown_microphone_must_be_audio_capture_respeaker_or_none&quot;)" />
+  <let name="use_ros_speech_recognition" value="$(eval &quot;'$(var speech_recognition)'.lower() in ('ros_speech_recognition', 'true')&quot;)" />
+  <let name="text_input" value="$(eval &quot;'$(var speech_recognition)'.lower() not in ('realtime', 'false') or '$(var use_audio_input)'.lower() != 'true'&quot;)" />
+  <let name="input_audio_resolved" value="/realtime/unused_input_audio" if="$(var text_input)" />
+  <let name="input_audio_resolved" value="$(var audio_capture_topic)" unless="$(var text_input)" />
+  <let name="speech_recognition_topic_resolved" value="$(var speech_to_text_topic)" if="$(var text_input)" />
+  <let name="speech_recognition_topic_resolved" value="" unless="$(var text_input)" />
+  <let name="voicevox" value="$(eval &quot;'$(var speech_synthesis)' == 'voicevox'&quot;)" />
+  <let name="tts_action_resolved" value="/voicevox/robotsound_jp" if="$(var voicevox)" />
+  <let name="tts_action_resolved" value="" unless="$(var voicevox)" />
+  <let name="output_modality_resolved" value="text" if="$(var voicevox)" />
+  <let name="output_modality_resolved" value="$(var output_modality)" unless="$(var voicevox)" />
+  <!-- not an empty list, whose type a parameter of ROS2 does not know: the default of ros_speech_recognition -->
+  <let name="tts_action_names" value="['/voicevox/robotsound_jp']" if="$(var voicevox)" />
+  <let name="tts_action_names" value="['sound_play']" unless="$(var voicevox)" />
+
+  <node name="audio_devices" pkg="openai_ros" exec="audio_devices.py" output="screen" if="$(var list_audio_devices)"
+        args="--capture=$(var capture_device) --play=$(var play_device)" />
+
+  <node name="audio_capture" pkg="audio_capture" exec="audio_capture_node" output="screen" if="$(eval &quot;'$(var microphone)' == 'audio_capture'&quot;)">
+    <remap from="audio" to="$(var audio_capture_topic)" />
+    <param name="format" value="wave" />
+    <param name="sample_format" value="S16LE" />
+    <param name="depth" value="16" />
+    <param name="channels" value="$(var channels)" />
+    <param name="sample_rate" value="$(var sample_rate)" />
+    <param name="device" value="$(var capture_device)" />
+  </node>
+
+  <!-- the echo-cancelled audio of a ReSpeaker (its channel 0), its parameters written to it at start
+       (jsk_3rdparty#607) -->
+  <node name="respeaker_node" namespace="respeaker" pkg="respeaker_ros" exec="respeaker_node.py" output="screen"
+        respawn="true" respawn_delay="10" if="$(eval &quot;'$(var microphone)' == 'respeaker'&quot;)">
+    <remap from="audio" to="$(var audio_capture_topic)" />
+    <param name="AGCONOFF" value="$(var agc)" />
+    <param name="ECHOONOFF" value="$(var echo_suppression)" />
+    <param name="GAMMA_E" value="$(var gamma_e)" />
+    <param name="GAMMA_ETAIL" value="$(var gamma_etail)" />
+    <param name="GAMMA_ENL" value="$(var gamma_enl)" />
+  </node>
+
+  <!-- ros_speech_recognition hears the microphone -->
+  <include if="$(var use_ros_speech_recognition)" file="$(find-pkg-share ros_speech_recognition)/launch/speech_recognition.launch.xml">
+    <arg name="launch_sound_play" value="false" />
+    <arg name="launch_audio_capture" value="false" />
+    <arg name="audio_topic" value="$(var audio_capture_topic)" />
+    <arg name="engine" value="$(var engine)" />
+    <arg name="language" value="$(var recognition_language)" />
+    <arg name="google_cloud_credentials_json" value="$(var google_cloud_credentials_json)" />
+    <arg name="self_cancellation" value="$(var self_cancellation)" />
+    <!-- the action of VOICEVOX reads the answer aloud (speech_synthesis voicevox) -->
+    <arg name="tts_action_names" value="$(var tts_action_names)" />
+  </include>
+
+  <node name="realtime" pkg="openai_ros" exec="realtime_node.py" output="screen">
+    <param name="log_level" value="$(var log_level)" type="str" />
+    <param name="expect_audio_input" value="$(eval &quot;not $(var text_input)&quot;)" />
+    <param name="speech_recognition_topic" value="$(var speech_recognition_topic_resolved)" type="str" />
+    <remap from="~/input_audio" to="$(var input_audio_resolved)" />
+    <param name="key" value="$(var key)" />
+    <param name="model" value="$(var model)" />
+    <param name="url" value="$(var url)" />
+    <param name="voice" value="$(var voice)" />
+    <param name="instructions" value="$(var instructions)" type="str" />
+    <param name="language" value="$(var language)" type="str" />
+    <param name="output_modality" value="$(var output_modality_resolved)" type="str" />
+    <param name="tts_action" value="$(var tts_action_resolved)" type="str" />
+    <param name="transcription_model" value="$(var transcription_model)" type="str" />
+    <param name="turn_detection" value="$(var turn_detection)" type="str" />
+    <param name="playback_lead" value="$(var playback_lead)" />
+    <param name="silence_warning" value="$(var silence_warning)" />
+    <param name="vad_threshold" value="$(var vad_threshold)" />
+    <param name="noise_reduction" value="$(var noise_reduction)" />
+    <param name="ignore_blank" value="$(var ignore_blank)" />
+    <param name="barge_in" value="$(var barge_in)" />
+    <param name="echo_tail" value="$(var echo_tail)" />
+    <param name="input_sample_rate" value="$(var sample_rate)" />
+    <param name="input_channels" value="$(var channels)" />
+    <remap from="~/output_audio" to="$(var audio_play_topic)" />
+  </node>
+
+  <!-- VOICEVOX reads the text answer aloud (by its action, /voicevox/robotsound_jp), its audio (24 kHz) on
+       audio_play_topic; in a namespace, so that its other topics are not those of the microphone -->
+  <group if="$(var voicevox)">
+    <push-ros-namespace namespace="voicevox" />
+    <set_remap from="audio" to="$(var audio_play_topic)" />
+    <include file="$(find-pkg-share voicevox)/launch/voicevox_texttospeech.launch.xml">
+      <arg name="output_type" value="audio" />
+      <arg name="sample_rate" value="24000" />
+      <arg name="default_speaker" value="$(var voicevox_default_speaker)" />
+      <!-- not docker_only, which starts no voicevox_audio, the action and the audio; with output_type audio, no
+           sound_play is started anyway -->
+      <arg name="use_docker" value="$(eval &quot;'$(var voicevox_use_docker)' == 'true' and '$(var voicevox_remote_only)' != 'true'&quot;)" />
+      <arg name="use_gpu" value="$(var voicevox_use_gpu)" />
+      <arg name="remote_only" value="$(var voicevox_remote_only)" />
+      <arg name="host" value="$(var voicevox_host)" />
+      <arg name="port" value="$(var voicevox_port)" />
+    </include>
+  </group>
+
+  <!-- the answer: 24 kHz S16LE mono, as ~/output_audio_info says (and of VOICEVOX) -->
+  <node name="audio_play" pkg="audio_play" exec="audio_play_node" output="screen" if="$(var launch_audio_play)">
+    <remap from="audio" to="$(var audio_play_topic)" />
+    <param name="format" value="wave" />
+    <param name="sample_format" value="S16LE" />
+    <param name="channels" value="1" />
+    <param name="sample_rate" value="24000" />
+    <param name="device" value="$(var play_device)" />
+  </node>
+</launch>
