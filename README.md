@@ -527,7 +527,7 @@ The credit of the voice, e.g. 「VOICEVOX:ずんだもん」, is needed where th
 |---|---|---|
 | `key` | `$OPENAI_API_KEY` | |
 | `model` | `gpt-realtime-2.1` | e.g. `gpt-realtime-2.1-mini` for less cost |
-| `url` | `wss://api.openai.com/v1/realtime` | |
+| `url` | `wss://api.openai.com/v1/realtime` | or of Azure OpenAI, `wss://<resource>.openai.azure.com/openai/v1/realtime` (`key`: its API key, sent in the `api-key` header; `model`: the name of a deployment of a realtime model) |
 | `voice` | `marin` | can't change after the first answer of a session |
 | `instructions` | | the system instructions (they replace the default one of `language`, so say the language there too) |
 | `language` | | ISO-639-1 language of the user (e.g. `ja`) for the transcription, or empty to detect it; with no `instructions`, the model is also asked to answer in it |

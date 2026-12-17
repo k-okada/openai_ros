@@ -33,6 +33,7 @@ import json
 import sys
 import threading
 import time
+from urllib.parse import urlparse
 
 from websockets.sync.client import connect
 
@@ -222,7 +223,9 @@ class RealtimeClient(object):
 
     def start(self):
         url = self.url + ('&' if '?' in self.url else '?') + 'model=' + self.model
-        headers = {'Authorization': 'Bearer ' + self.key} if self.key else {}
+        # Azure OpenAI takes its key in api-key (to Authorization: Bearer it answers a redirect)
+        azure = (urlparse(self.url).hostname or '').endswith('.azure.com')
+        headers = ({'api-key': self.key} if azure else {'Authorization': 'Bearer ' + self.key}) if self.key else {}
         self.ws = connect(url, additional_headers=headers, max_size=None, open_timeout=30)
         self.generation += 1
         generation = self.generation
