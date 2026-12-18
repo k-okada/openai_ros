@@ -113,6 +113,9 @@ class RealtimeClient(object):
             raise ValueError('realtime: unknown backend: {}'.format(backend))
         if backend == 'llama' and url == DEFAULT_URL:
             raise ValueError('realtime: the llama backend requires a local server URL')
+        if backend == 'azure' and url == DEFAULT_URL:
+            raise ValueError('realtime: the azure backend requires an Azure URL, '
+                             'e.g. wss://<resource>.openai.azure.com/openai/v1/realtime')
         self.backend = backend
         self.recording = False
         self.recorded_audio = False

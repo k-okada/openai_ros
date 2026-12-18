@@ -43,6 +43,26 @@ class ProviderTests(unittest.TestCase):
                     self.assertEqual(constructor.call_args.kwargs['base_url'], url)
                     self.assertEqual(constructor.call_args.kwargs['api_key'], 'not-needed-for-local-llama-cpp')
 
+    def test_chat_key_falls_back_to_openai_api_key(self):
+        for backend, url, constructor_name, expected in (
+                ('auto', '', 'OpenAI', 'env-key'),
+                ('auto', 'https://resource.openai.azure.com', 'AzureOpenAI', 'env-key'),
+                ('llama', 'http://localhost:8080/v1', 'OpenAI', 'not-needed-for-local-llama-cpp')):
+            with self.subTest(backend=backend, url=url), \
+                    patch.dict(impl.os.environ, {'OPENAI_API_KEY': 'env-key'}), \
+                    patch.object(impl, 'OpenAI') as openai, patch.object(impl, 'AzureOpenAI') as azure:
+                constructor = openai if constructor_name == 'OpenAI' else azure
+                constructor.return_value.models.list.return_value = [Mock(id='test-model')]
+                self.assertTrue(impl.setup(logging.getLogger('test'), backend, url, model_='test-model'))
+                self.assertEqual(constructor.call_args.kwargs['api_key'], expected)
+
+    def test_azure_requires_url(self):
+        with patch.object(impl, 'AzureOpenAI') as azure:
+            self.assertFalse(impl.setup(logging.getLogger('test'), 'azure', '', model_='test-model'))
+            azure.assert_not_called()
+        with self.assertRaises(ValueError):
+            realtime_impl.RealtimeClient(logging.getLogger('test'), 'key', backend='azure', silence_warning=0)
+
     def test_realtime_authentication(self):
         for backend, url, key, expected in (
                 ('auto', realtime_impl.DEFAULT_URL, 'test-key', {'Authorization': 'Bearer test-key'}),

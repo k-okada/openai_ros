@@ -161,11 +161,11 @@ These are the same names as both the `.launch` args above and the ROS2 `-p` para
 
 | name | default | meaning |
 |---|---|---|
-| `key` | empty | API key; cloud backends use the SDK's environment fallback if empty; `llama` uses a placeholder if empty |
+| `key` | empty | API key; `openai` and `azure` fall back to `$OPENAI_API_KEY` if empty; `llama` uses a placeholder if empty |
 | `model` | `gpt-4o-mini` | chat/completion model id. Also used for the one-time startup probe below |
 | `max_tokens` | `256` | `max_tokens` used by the legacy `get_response` service only -- `chat_completions` takes its own `max_tokens` per request |
 | `endpoint` | `''` (talk to `api.openai.com`) | `base_url` override: an Azure endpoint, or any OpenAI-compatible server such as llama-cpp-python |
-| `backend` | `auto` | `auto` selects `azure` for `.azure.com` hostnames and `openai` otherwise; set `openai`, `azure`, or `llama` explicitly (e.g. for custom Azure domains or local servers) |
+| `backend` | `auto` | `auto` selects `azure` for `.azure.com` hostnames and `openai` otherwise; set `openai`, `azure`, or `llama` explicitly (e.g. for custom Azure domains or local servers). `backend` never changes `endpoint`: `azure` needs the Azure endpoint, `llama` the local server |
 | `azure_api_version` | `2024-07-01-preview` | only used when `backend` is `azure` |
 
 At startup the node calls `client.models.list()` and refuses to start (no
@@ -362,7 +362,8 @@ roslaunch openai_ros realtime.launch \
 ```
 
 `backend:=auto` selects Azure from the hostname and sends the key in `api-key`.
-For an Azure custom domain use `backend:=azure` explicitly. `backend:=openai`
+For an Azure custom domain use `backend:=azure` explicitly, still with its `url`
+(`backend:=azure` alone does not change `url`, and is an error with the default OpenAI URL). `backend:=openai`
 uses `Authorization: Bearer`. Azure/OpenAI fall back to `OPENAI_API_KEY` if
 `key` is empty; provide the appropriate provider's key.
 

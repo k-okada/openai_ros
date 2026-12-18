@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 import time
 from typing import Optional
 from urllib.parse import urlparse
@@ -31,6 +32,11 @@ def setup(log, backend: Optional[str] = None, endpoint_url: Optional[str] = None
 
     logger.info("Using " + backend + " backend")
 
+    # openai and azure both read OPENAI_API_KEY when key is empty, the same as the realtime node
+    # (and as the launch files did with $(optenv OPENAI_API_KEY)); llama never sends it to a local server
+    if backend != "llama" and not key:
+        key = os.environ.get("OPENAI_API_KEY") or None
+
     # Confirmed real incident (2026-12): the ROS2 venv's include-system-
     # site-packages=true pulls in this machine's old system 'python3-brotli'
     # (Debian package), which the openai SDK's bundled httpx2 then picks up
@@ -54,6 +60,9 @@ def setup(log, backend: Optional[str] = None, endpoint_url: Optional[str] = None
         else:
             client = OpenAI(api_key=key, base_url=endpoint_url, default_headers=no_brotli_headers)
     elif backend == "azure":
+        if not endpoint_url:
+            logger.error("The azure backend requires an endpoint, e.g. https://<resource>.openai.azure.com")
+            return False
         client = AzureOpenAI(api_key=key, azure_endpoint=endpoint_url, api_version=azure_api_version,
                              default_headers=no_brotli_headers)
     else:
