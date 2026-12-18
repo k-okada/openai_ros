@@ -102,11 +102,27 @@ class RealtimeClient(object):
                  output_modalities=('audio',), transcription_model='gpt-4o-mini-transcribe', language='',
                  turn_detection='server_vad', input_rate=16000, input_channels=1, playback_lead=0.2,
                  silence_warning=10.0, vad_threshold=0.5, noise_reduction='far_field', ignore_blank=False,
-                 barge_in=True, echo_tail=0.5, tts_say=None, tts_max_chars=40, **callbacks):
+                 barge_in=True, echo_tail=0.5, tts_say=None, tts_max_chars=40, backend='auto', **callbacks):
         self.logger = logger
         self.key = key
         self.model = model
         self.url = url
+        if backend == 'auto':
+            backend = 'azure' if (urlparse(url).hostname or '').endswith('.azure.com') else 'openai'
+        if backend not in ('openai', 'azure', 'llama'):
+            raise ValueError('realtime: unknown backend: {}'.format(backend))
+        if backend == 'llama' and url == DEFAULT_URL:
+            raise ValueError('realtime: the llama backend requires a local server URL')
+        if backend == 'azure' and url == DEFAULT_URL:
+            raise ValueError('realtime: the azure backend requires an Azure URL, '
+                             'e.g. wss://<resource>.openai.azure.com/openai/v1/realtime')
+        self.backend = backend
+        self.recording = False
+        self.recorded_audio = False
+        self.response_pending = False
+        self.record_lock = threading.Lock()
+        self.output_rate = API_RATE
+        self.output_resampler = None
         self.voice = voice
         self.instructions = instructions
         self.output_modalities = list(output_modalities)
@@ -120,9 +136,10 @@ class RealtimeClient(object):
         self.noise_reduction = noise_reduction
         # ignore_blank: the server neither answers a turn nor stops the answer by itself; this client does, when
         # the transcript of the turn is not blank (a noise or the echo of the answer), at the cost of waiting for it
-        self.ignore_blank = ignore_blank and bool(transcription_model) and turn_detection == 'server_vad'
+        self.ignore_blank = (ignore_blank and backend != 'llama'
+                             and bool(transcription_model) and turn_detection == 'server_vad')
         if ignore_blank and not self.ignore_blank:
-            logger.warning('realtime: ignore_blank needs transcription_model and turn_detection server_vad: ignored')
+            logger.warning('realtime: ignore_blank needs server-side transcription and server_vad: ignored')
         # barge_in false: the microphone is sent as silence while the answer is played and echo_tail seconds after
         # it (the echo of the room, and what audio_play has not played yet), so the echo of the answer is never
         # heard, nor the user who speaks during it
@@ -208,6 +225,11 @@ class RealtimeClient(object):
                 'without markdown, lists, emoji or URLs.')
         if instructions:
             session['instructions'] = instructions
+        if self.backend == 'llama':
+            session['audio']['input'].pop('transcription', None)
+            session['audio']['input'].pop('noise_reduction', None)
+            session['audio']['input']['turn_detection'] = None
+            session['audio']['output'].pop('voice', None)
         return session
 
     def turn_detection_config(self):
@@ -223,9 +245,8 @@ class RealtimeClient(object):
 
     def start(self):
         url = self.url + ('&' if '?' in self.url else '?') + 'model=' + self.model
-        # Azure OpenAI takes its key in api-key (to Authorization: Bearer it answers a redirect)
-        azure = (urlparse(self.url).hostname or '').endswith('.azure.com')
-        headers = ({'api-key': self.key} if azure else {'Authorization': 'Bearer ' + self.key}) if self.key else {}
+        headers = ({'api-key': self.key} if self.backend == 'azure'
+                   else {'Authorization': 'Bearer ' + self.key}) if self.key else {}
         self.ws = connect(url, additional_headers=headers, max_size=None, open_timeout=30)
         self.generation += 1
         generation = self.generation
@@ -239,6 +260,12 @@ class RealtimeClient(object):
             self.play_start = None
             self.response_active = False
             self.dropped_item = None
+        with self.record_lock:
+            self.recording = False
+            self.recorded_audio = False
+            self.response_pending = False
+        self.output_rate = API_RATE
+        self.output_resampler = None
         if self.text_speaker is not None:
             self.text_speaker.cancel()
         self._set_speaking(False)
@@ -318,7 +345,38 @@ class RealtimeClient(object):
             if muted:
                 pcm = bytes(len(pcm))
         if pcm:
-            self.send({'type': 'input_audio_buffer.append', 'audio': base64.b64encode(pcm).decode('ascii')})
+            with self.record_lock:
+                if self.backend == 'llama' and not self.recording:
+                    return
+                self.send({'type': 'input_audio_buffer.append', 'audio': base64.b64encode(pcm).decode('ascii')})
+                self.recorded_audio = True
+
+    def record(self, recording):
+        """Start or finish a manually delimited llama.cpp audio turn."""
+        if self.backend != 'llama':
+            self.logger.warning('realtime: manual recording is only supported by the llama backend')
+            return
+        if not self.running:
+            self.logger.warning('realtime: cannot record while disconnected')
+            return
+        with self.record_lock:
+            if recording == self.recording:
+                return
+            if recording:
+                if self.response_pending or self.response_active or self.speaking:
+                    self.logger.warning('realtime: wait for the current response to finish before recording')
+                    return
+                self.recorded_audio = False
+                self.recording = True
+            else:
+                self.recording = False
+                if not self.recorded_audio:
+                    self.logger.warning('realtime: no audio was recorded')
+                    return
+                self.send({'type': 'input_audio_buffer.commit'})
+                self.response_pending = True
+                self.send({'type': 'response.create'})
+                self.speech_started_at = time.monotonic()
 
     def _watch_audio(self, generation):
         while self.running and self.generation == generation:
@@ -356,6 +414,9 @@ class RealtimeClient(object):
     def send_text(self, text):
         "A user turn of text, answered as configured (audio and its transcript, or text)."
         if not self.running:
+            return
+        if self.backend == 'llama' and self.recording:
+            self.logger.warning('realtime: finish recording before sending a text turn')
             return
         self.send({'type': 'conversation.item.create',
                    'item': {'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': text}]}})
@@ -445,8 +506,9 @@ class RealtimeClient(object):
         # the response itself is cancelled by the server VAD (interrupt_response, true by default), or by cancel()
         if interrupted:
             self.logger.info('realtime: interrupted after {} ms of the answer'.format(heard_ms))
-            self.send({'type': 'conversation.item.truncate', 'item_id': item[0], 'content_index': item[1],
-                       'audio_end_ms': heard_ms})
+            if self.backend != 'llama':
+                self.send({'type': 'conversation.item.truncate', 'item_id': item[0], 'content_index': item[1],
+                           'audio_end_ms': heard_ms})
             self._callback('interrupt')
 
     def _answer_turn(self, item_id, transcript):
@@ -489,7 +551,16 @@ class RealtimeClient(object):
     def _handle(self, event):
         t = event.get('type', '')
         self._callback('event', event)
-        if t == 'input_audio_buffer.speech_started':
+        if t in ('session.created', 'session.updated') and self.backend == 'llama':
+            audio = event.get('session', {}).get('audio', {})
+            rate = audio.get('output', {}).get('format', {}).get('rate')
+            if rate is not None:
+                if not isinstance(rate, int) or rate <= 0:
+                    raise ValueError('realtime: invalid output sample rate: {}'.format(rate))
+                if rate != self.output_rate:
+                    self.output_rate = rate
+                    self.output_resampler = Resampler(rate, API_RATE) if rate != API_RATE else None
+        elif t == 'input_audio_buffer.speech_started':
             if not self.ignore_blank:
                 self._interrupt(event)
         elif t == 'input_audio_buffer.speech_stopped':
@@ -505,13 +576,18 @@ class RealtimeClient(object):
         elif t == 'conversation.item.input_audio_transcription.failed' and self.ignore_blank:
             self._answer_turn(event.get('item_id'), '')
         elif t == 'response.created':
+            self.response_pending = False
             self.response_active = True
             self.response_id = event.get('response', {}).get('id')
+            if self.output_rate != API_RATE:
+                self.output_resampler = Resampler(self.output_rate, API_RATE)
         elif t == 'response.output_audio.delta':
-            data = base64.b64decode(event.get('delta', ''))
             with self.play_lock:
                 if event.get('item_id') is not None and event.get('item_id') == self.dropped_item:
                     return  # the audio of the interrupted answer still in flight
+                data = base64.b64decode(event.get('delta', ''))
+                if self.output_resampler is not None:
+                    data = self.output_resampler(data)
                 if self.play_item is None:
                     self.play_item = (event.get('item_id'), event.get('content_index', 0))
                     if self.speech_started_at is not None:
@@ -545,6 +621,7 @@ class RealtimeClient(object):
                 self.logger.warning('realtime: response {}: {}'.format(
                     status, event.get('response', {}).get('status_details')))
         elif t == 'error':
+            self.response_pending = False
             error = event.get('error', {})
             self.logger.error('realtime: {} {}'.format(error.get('code'), error.get('message')))
             self._callback('error', str(error.get('message')))
