@@ -1,7 +1,8 @@
 openai_ros
 ==========
 
-ROS1/ROS2 wrapper for (OpenAI Python Library)[https://pypi.org/project/openai/].
+ROS1/ROS2 wrapper for the [OpenAI Python Library](https://pypi.org/project/openai/)
+and OpenAI-compatible servers, including Azure OpenAI and local llama.cpp.
 
 Both ROS versions build an isolated Python environment for this package
 rather than touching the ambient one -- ROS1 via `catkin_virtualenv`
@@ -16,6 +17,26 @@ both.
 
 How to start program
 --------------------
+
+### OpenAI, Azure OpenAI and local servers
+
+The chat node (`openai.launch`) and the realtime node (`realtime.launch`,
+[below](#spoken-conversation-realtime-api-realtime_nodepy)) take the same `key`, `backend` and `model`;
+only where to connect is named differently: `endpoint` (an HTTP base URL) for chat, `url` (the WebSocket URL)
+for realtime.
+
+| | chat (`openai.launch`) | realtime (`realtime.launch`) |
+|---|---|---|
+| OpenAI | `model:=gpt-4o-mini` | `model:=gpt-realtime-2.1` |
+| Azure OpenAI | `endpoint:=https://<resource>.openai.azure.com` `model:=<deployment>` | `url:=wss://<resource>.openai.azure.com/openai/v1/realtime` `model:=<deployment>` |
+| local llama.cpp | `backend:=llama endpoint:=http://localhost:8000/v1 model:=<server model>`, or `local_llm:=true` | `backend:=llama url:=ws://localhost:8080/v1/realtime model:=<server model>`, turns delimited by `~record` |
+
+- `key`: if empty, OpenAI and Azure use `$OPENAI_API_KEY` (export the Azure key there for Azure); `llama` sends
+  no key unless `key` is given.
+- `backend`: `auto` (default) selects `azure` when the host ends with `.azure.com`, `openai` otherwise. Set
+  `backend:=azure` for an Azure custom domain, still with its `endpoint`/`url`: `backend` never changes where to
+  connect, and `backend:=azure` without an Azure `endpoint`/`url` is an error.
+- `model`: on Azure, the name of your deployment, not the model id.
 
 ### ROS1
 
@@ -62,9 +83,11 @@ embedding, audio generation and so on).
 And when you want to use [llama-cpp-python][], run:
 
 ```
-$ roslaunch openai_ros openai.launch endpoint:=http://localhost:8000/v1 key:=dummy model:="<model name you used for server>"
+$ roslaunch openai_ros openai.launch backend:=llama endpoint:=http://localhost:8000/v1 model:="<model name you used for server>"
 ```
 
+For a local server that requires authentication, also set `key`. With
+`backend:=llama`, an empty key does not fall back to `OPENAI_API_KEY`.
 (see ["Local vision-language models"](#local-vision-language-models-via-llamacpp)
 below for `local_llm:=true`, an alternative that runs llama.cpp for you
 instead of requiring a separately-started server.)
@@ -158,11 +181,11 @@ These are the same names as both the `.launch` args above and the ROS2 `-p` para
 
 | name | default | meaning |
 |---|---|---|
-| `key` | `$OPENAI_API_KEY` (ROS1 `optenv` only; pass it explicitly under ROS2) | API key |
+| `key` | empty | API key; `openai` and `azure` fall back to `$OPENAI_API_KEY` if empty; `llama` uses a placeholder if empty |
 | `model` | `gpt-4o-mini` | chat/completion model id. Also used for the one-time startup probe below |
 | `max_tokens` | `256` | `max_tokens` used by the legacy `get_response` service only -- `chat_completions` takes its own `max_tokens` per request |
 | `endpoint` | `''` (talk to `api.openai.com`) | `base_url` override: an Azure endpoint, or any OpenAI-compatible server such as llama-cpp-python |
-| `backend` | auto-detected from `endpoint`'s hostname | force `openai` or `azure` when that auto-detection would guess wrong |
+| `backend` | `auto` | `auto` selects `azure` for `.azure.com` hostnames and `openai` otherwise; set `openai`, `azure`, or `llama` explicitly (e.g. for custom Azure domains or local servers). `backend` never changes `endpoint`: `azure` needs the Azure endpoint, `llama` the local server |
 | `azure_api_version` | `2024-07-01-preview` | only used when `backend` is `azure` |
 
 At startup the node calls `client.models.list()` and refuses to start (no
@@ -334,9 +357,10 @@ else:
 ### Spoken conversation (Realtime API, `realtime_node.py`)
 
 `realtime_node.py` talks with the [OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime-websocket)
-over a WebSocket: the audio of the microphone goes to the model as it comes, and the answer comes back as streaming
-audio and text, without waiting for the whole answer. The turns are detected by the API (server VAD), and when the
-user starts to speak during an answer (barge-in), the answer stops. `realtime.launch` (ROS1) / `realtime.launch.xml`
+or a supported compatible server over a WebSocket: the answer comes back as streaming audio and text.
+With OpenAI and Azure, turns are detected by the API (server VAD), and when the user starts speaking during an
+answer (barge-in), the answer stops. Local llama.cpp uses manually delimited turns as described below.
+`realtime.launch` (ROS1) / `realtime.launch.xml`
 (ROS2) run it with the microphone and the speaker:
 
 ```
@@ -346,6 +370,60 @@ roslaunch openai_ros realtime.launch language:=ja
 # ROS2
 ros2 launch openai_ros realtime.launch.xml language:=ja
 ```
+
+#### Azure and local Realtime servers
+
+For Azure, create a Realtime deployment and use its deployment name as `model`:
+
+```
+roslaunch openai_ros realtime.launch \
+  url:="wss://<resource>.openai.azure.com/openai/v1/realtime" \
+  key:="<azure-api-key>" model:="<deployment>"
+```
+
+`backend:=auto` selects Azure from the hostname and sends the key in `api-key`.
+For an Azure custom domain use `backend:=azure` explicitly, still with its `url`
+(`backend:=azure` alone does not change `url`, and is an error with the default OpenAI URL). `backend:=openai`
+uses `Authorization: Bearer`. Azure/OpenAI fall back to `OPENAI_API_KEY` if
+`key` is empty; provide the appropriate provider's key.
+
+For local conversation, **start a llama-server separately** with a Realtime
+conversation-capable audio model (e.g. LFM3-Audio or LFM3-Omni) and its
+required projector. See the [llama.cpp Realtime documentation](https://github.com/ggml-org/llama.cpp/blob/b13004/tools/server/README.md#websocket-v1realtime-realtime-transcription).
+The `local_llm:=true` Chat launcher starts Qwen3-VL, not a Realtime audio server.
+Point the Realtime node at the separately started server:
+
+```
+# ROS1
+roslaunch openai_ros realtime.launch backend:=llama \
+  url:=ws://localhost:8080/v1/realtime model:="<server-model-name>"
+# ROS2
+ros2 launch openai_ros realtime.launch.xml backend:=llama \
+  url:=ws://localhost:8080/v1/realtime model:="<server-model-name>"
+```
+
+`backend:=llama` does not use `OPENAI_API_KEY`; set `key` explicitly if the
+server requires a Bearer key. Audio is sent only while `~record` is true.
+Start recording before speaking and stop it afterwards:
+
+```
+# ROS1
+rostopic pub -1 /realtime/record std_msgs/Bool "data: true"
+rostopic pub -1 /realtime/record std_msgs/Bool "data: false"
+# ROS2
+ros2 topic pub --once /realtime/record std_msgs/msg/Bool "{data: true}"
+ros2 topic pub --once /realtime/record std_msgs/msg/Bool "{data: false}"
+```
+
+Wait for the answer to finish before starting the next recording. There is no
+local VAD or automatic barge-in, and llama.cpp does not support truncating the
+conversation to the audio already played. `~cancel` stops the current answer,
+but its context may differ from what the listener heard. `turn_detection`,
+`transcription_model`, `noise_reduction`, `ignore_blank`, and `voice` do not
+configure the llama backend; conversation-mode input transcripts may not be
+available. Output audio is resampled to 24 kHz. Full-duplex and transcription-only
+models use different protocols and are not supported by this manual-turn mode.
+External speech-recognition text input and `~input_text` remain available.
 
 #### How the user is heard
 
@@ -375,7 +453,7 @@ openai_ros: install them, or build jsk_3rdparty, to use `microphone:=respeaker` 
 
 | Argument | Default | |
 |---|---|---|
-| `key`, `model`, `url`, `voice`, `instructions`, `language`, `output_modality`, `transcription_model`, `turn_detection`, `playback_lead`, `silence_warning`, `vad_threshold`, `noise_reduction`, `ignore_blank`, `barge_in`, `echo_tail`, `log_level` | | the [parameters of `realtime_node.py`](#realtime_nodepy) |
+| `backend`, `key`, `model`, `url`, `voice`, `instructions`, `language`, `output_modality`, `transcription_model`, `turn_detection`, `playback_lead`, `silence_warning`, `vad_threshold`, `noise_reduction`, `ignore_blank`, `barge_in`, `echo_tail`, `log_level` | | the [parameters of `realtime_node.py`](#realtime_nodepy) |
 | `microphone` | `audio_capture` | `audio_capture`, `respeaker` or `none` |
 | `audio_capture_topic` | `/audio_capture/audio` | the audio of the microphone (wave S16LE) |
 | `capture_device` | | the microphone of `audio_capture`, e.g. `plughw:1,0` ([audio devices](#audio-devices)) |
@@ -513,6 +591,7 @@ The credit of the voice, e.g. 「VOICEVOX:ずんだもん」, is needed where th
 | `~input_audio` (subscribed, `audio_capture_topic` of the launch files) | `audio_common_msgs/AudioData` | the microphone, wave S16LE of `input_sample_rate` (16000) and `input_channels` (1); resampled to the 24 kHz mono of the API |
 | `~input_text` (subscribed) | `std_msgs/String` | a turn of text |
 | `~cancel` (subscribed) | `std_msgs/Empty` | stop the current answer as a barge-in does |
+| `~record` (subscribed) | `std_msgs/Bool` | for `backend:=llama`, true starts an audio turn and false ends it and requests a response |
 | `speech_recognition_topic` (subscribed, if given) | `speech_recognition_msgs/SpeechRecognitionCandidates` | the text of a speech recognizer, as a text turn |
 | `speech_recognition_topic` + `/interim` (subscribed, if given) | `std_msgs/String` | its interim results, for the barge-in |
 | `~output_audio` (`audio_play_topic` of the launch files) | `audio_common_msgs/AudioData` | the answer, 24 kHz S16LE mono, published at the pace of real time |
@@ -525,9 +604,10 @@ The credit of the voice, e.g. 「VOICEVOX:ずんだもん」, is needed where th
 
 | Parameter | Default | |
 |---|---|---|
-| `key` | `$OPENAI_API_KEY` | |
+| `backend` | `auto` | `auto` detects Azure from `.azure.com`, otherwise OpenAI; `openai`, `azure`, or `llama` selects explicitly |
+| `key` | empty | cloud backends fall back to `$OPENAI_API_KEY`; `llama` uses no key unless explicitly supplied |
 | `model` | `gpt-realtime-2.1` | e.g. `gpt-realtime-2.1-mini` for less cost |
-| `url` | `wss://api.openai.com/v1/realtime` | |
+| `url` | `wss://api.openai.com/v1/realtime` | or of Azure OpenAI, `wss://<resource>.openai.azure.com/openai/v1/realtime` (`key`: its API key, sent in the `api-key` header; `model`: the name of a deployment of a realtime model) |
 | `voice` | `marin` | can't change after the first answer of a session |
 | `instructions` | | the system instructions (they replace the default one of `language`, so say the language there too) |
 | `language` | | ISO-639-1 language of the user (e.g. `ja`) for the transcription, or empty to detect it; with no `instructions`, the model is also asked to answer in it |

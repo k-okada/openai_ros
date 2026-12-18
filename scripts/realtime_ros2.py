@@ -54,8 +54,12 @@ class RealtimeNode(Node):
         # ~tts_speaker: an id (int) or a name (str), read for each sentence
         self.declare_parameter('tts_speaker', '', ParameterDescriptor(dynamic_typing=True))
         tts_say = self._make_tts_say(tts_action, float(p('tts_volume', 1.0))) if tts_action else None
+        backend = p('backend', 'auto')
+        key = p('key', '')
+        if backend != 'llama':
+            key = key or os.environ.get('OPENAI_API_KEY', '')
         self.client = realtime_impl.RealtimeClient(
-            self.get_logger(), p('key', '') or os.environ.get('OPENAI_API_KEY', ''),
+            self.get_logger(), key, backend=backend,
             model=p('model', 'gpt-realtime-2.1'), url=p('url', realtime_impl.DEFAULT_URL), voice=p('voice', 'marin'),
             instructions=p('instructions', ''), output_modalities=[p('output_modality', 'audio')],
             transcription_model=p('transcription_model', 'gpt-4o-mini-transcribe'), language=p('language', ''),
@@ -80,6 +84,8 @@ class RealtimeNode(Node):
         self.client.input_topic = '~/input_audio ({})'.format(self.sub_input_audio.topic_name)  # for the warnings
         self._subscribe('~/input_text', String, lambda msg: self.client.send_text(msg.data), text=lambda msg: msg.data)
         self._subscribe('~/cancel', Empty, lambda msg: self.client.cancel(), qos=1, text=lambda msg: 'cancel')
+        self._subscribe('~/record', Bool, lambda msg: self.client.record(msg.data), qos=1,
+                        text=lambda msg: str(msg.data))
 
         # optional: the text of a speech recognizer (speech_recognition_msgs/SpeechRecognitionCandidates, e.g.
         # ros_speech_recognition or the speech recognition of aibo-sdk) as text turns, and its interim results

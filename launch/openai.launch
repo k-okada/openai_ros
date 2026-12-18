@@ -1,5 +1,6 @@
 <launch>
-  <arg name="key" default="$(optenv OPENAI_API_KEY)" />
+  <arg name="key" default="" />
+  <arg name="backend" default="auto" doc="auto, openai, azure, or llama" />
   <arg name="max_tokens" default="256" />
   <arg name="model" default="gpt-4o-mini"
        doc="with local_llm:=true, one of qwen3vl-2b/4b/8b instead -- see serve_local_vlm.sh for the alias-to-GGUF-repo mapping" />
@@ -25,12 +26,14 @@
         args="$(arg local_llm_port) $(arg local_llm_startup_timeout)
               _endpoint:=http://localhost:$(arg local_llm_port)/v1
               _key:=not-needed-for-local-llama-cpp
+              _backend:=llama
               _model:=$(arg model)
               _max_tokens:=$(arg max_tokens)"
         output="screen" if="$(arg local_llm)" />
 
   <node pkg="openai_ros" type="openai_node.py" name="openai" output="screen" unless="$(arg local_llm)">
     <param name="key" value="$(arg key)" />
+    <param name="backend" value="$(arg backend)" />
     <param name="max_tokens" value="$(arg max_tokens)" />
     <param name="model" value="$(arg model)" />
     <param name="endpoint" value="$(arg endpoint)" />

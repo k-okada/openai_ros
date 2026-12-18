@@ -4,8 +4,8 @@
        A full stack (database_talker's database_logger.launch.xml) instead loads
        the key from a credentials file via print_credential.py; this one
        matches ROS1's $(optenv OPENAI_API_KEY) here instead. -->
-  <arg name="key" default="$(env OPENAI_API_KEY '')"
-       description="falls back further to impl.py's own OPENAI_API_KEY env-var check if left empty, same effect either way" />
+  <arg name="key" default="" description="API key; cloud backends fall back to their SDK environment variables" />
+  <arg name="backend" default="auto" description="auto, openai, azure, or llama" />
   <arg name="max_tokens" default="256" />
   <arg name="model" default="gpt-4o-mini"
        description="with local_llm:=true, one of qwen3vl-2b/4b/8b instead -- see serve_local_vlm.sh for the alias-to-GGUF-repo mapping" />
@@ -44,12 +44,14 @@
                     --ros-args
                     -p endpoint:=http://localhost:$(var local_llm_port)/v1
                     -p key:=not-needed-for-local-llama-cpp
+                    -p backend:=llama
                     -p model:=$(var model)
                     -p max_tokens:=$(var max_tokens)"
               name="openai" output="screen" if="$(var local_llm)" />
 
   <node pkg="openai_ros" exec="openai_node.py" name="openai" output="screen" unless="$(var local_llm)">
-    <param name="key" value="$(var key)" />
+    <param name="key" value="$(var key)" type="str" />
+    <param name="backend" value="$(var backend)" type="str" />
     <param name="max_tokens" value="$(var max_tokens)" />
     <param name="model" value="$(var model)" />
     <param name="endpoint" value="$(var endpoint)" />
