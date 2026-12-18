@@ -5,7 +5,8 @@
        to the model, and the answer to the speaker (audio_play), in the voice of the Realtime API, or read
        aloud by VOICEVOX (speech_synthesis:=voicevox); see README.md. -->
   <!-- the Realtime API -->
-  <arg name="key" default="$(optenv OPENAI_API_KEY)" />
+  <arg name="key" default="" />
+  <arg name="backend" default="auto" doc="auto, openai, azure, or llama" />
   <arg name="model" default="gpt-realtime-2.1" />
   <arg name="url" default="wss://api.openai.com/v1/realtime" />
   <arg name="voice" default="marin" />
@@ -118,6 +119,7 @@
     <param name="speech_recognition_topic" value="$(arg speech_recognition_topic_resolved)" type="str" />
     <remap from="~input_audio" to="$(arg input_audio_resolved)" />
     <param name="key" value="$(arg key)" />
+    <param name="backend" value="$(arg backend)" />
     <param name="model" value="$(arg model)" />
     <param name="url" value="$(arg url)" />
     <param name="voice" value="$(arg voice)" />

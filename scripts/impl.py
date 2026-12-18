@@ -3,6 +3,7 @@ import io
 import json
 import time
 from typing import Optional
+from urllib.parse import urlparse
 
 from openai import AzureOpenAI, OpenAI
 
@@ -21,9 +22,9 @@ def setup(log, backend: Optional[str] = None, endpoint_url: Optional[str] = None
     max_tokens = max_tokens_
     model = model_
 
-    if backend is not None:
+    if backend and backend != 'auto':
         logger.debug("Backend is set to " + backend)
-    elif (endpoint_url is not None and len(endpoint_url) != 0) and endpoint_url.split("/")[2].endswith('azure.com'):
+    elif (urlparse(endpoint_url or '').hostname or '').endswith('.azure.com'):
         backend = "azure"
     else:
         backend = "openai"
@@ -41,7 +42,13 @@ def setup(log, backend: Optional[str] = None, endpoint_url: Optional[str] = None
     # server never picks brotli in the first place, so there's nothing to
     # decode and no need to pin a compatible Brotli package at all.
     no_brotli_headers = {"Accept-Encoding": "gzip, deflate"}
-    if backend == "openai":
+    if backend == "llama":
+        if not endpoint_url:
+            logger.error("The llama backend requires an endpoint")
+            return False
+        client = OpenAI(api_key=key or 'not-needed-for-local-llama-cpp', base_url=endpoint_url,
+                        default_headers=no_brotli_headers)
+    elif backend == "openai":
         if endpoint_url is None or len(endpoint_url) == 0:
             client = OpenAI(api_key=key, default_headers=no_brotli_headers)
         else:

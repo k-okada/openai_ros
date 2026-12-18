@@ -76,8 +76,12 @@ def main():
     # /voicevox/robotsound_jp of voicevox), instead of the audio of the API; empty (default) for none
     tts_action = p('tts_action', '')
     tts_say = make_tts_say(tts_action, p('tts_volume', 1.0)) if tts_action else None
+    backend = p('backend', 'auto')
+    key = p('key', '')
+    if backend != 'llama':
+        key = key or os.environ.get('OPENAI_API_KEY', '')
     client = realtime_impl.RealtimeClient(
-        logger, p('key', '') or os.environ.get('OPENAI_API_KEY', ''),
+        logger, key, backend=backend,
         model=p('model', 'gpt-realtime-2.1'), url=p('url', realtime_impl.DEFAULT_URL), voice=p('voice', 'marin'),
         instructions=p('instructions', ''), output_modalities=[p('output_modality', 'audio')],
         transcription_model=p('transcription_model', 'gpt-4o-mini-transcribe'), language=p('language', ''),
@@ -109,6 +113,7 @@ def main():
     client.input_topic = '~input_audio ({})'.format(sub_audio.resolved_name)  # for the warnings
     subscribe('~input_text', String, lambda msg: client.send_text(msg.data), text=lambda msg: msg.data)
     subscribe('~cancel', Empty, lambda msg: client.cancel(), text=lambda msg: 'cancel')
+    subscribe('~record', Bool, lambda msg: client.record(msg.data), text=lambda msg: str(msg.data))
 
     # optional: the text of a speech recognizer (speech_recognition_msgs/SpeechRecognitionCandidates, e.g.
     # ros_speech_recognition or the speech recognition of aibo-sdk) as text turns, and its interim results
